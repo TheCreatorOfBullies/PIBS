@@ -198,44 +198,26 @@ function installMorphs(engine, pkg) {
   return pkg;
 }
 
-async function loadPackBytes(buf) {
-  let raw = new Uint8Array(buf);
-  if (raw[0] === 0x1f && raw[1] === 0x8b) {
-    if (typeof DecompressionStream === 'undefined') throw new Error('gzip pack unsupported in this browser');
-    const ds = new DecompressionStream('gzip');
-    raw = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer());
-  }
-  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const hl = dv.getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(raw.buffer, raw.byteOffset + 4, hl)));
+async function loadPack(b64) {
+  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const ds = new DecompressionStream('gzip');
+  const buf = await new Response(new Blob([bin]).stream().pipeThrough(ds)).arrayBuffer();
+  const dv = new DataView(buf), hl = dv.getUint32(0, true);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
   const base = 4 + hl + ((4 - ((4 + hl) % 4)) % 4);
   const items = new Map();
   for (const it of header.items) {
     for (const p of it.parts) {
-      p._refs = new Uint16Array(raw.buffer, raw.byteOffset + base + p.refs, p.n * 3);
-      p._w8 = new Int16Array(raw.buffer, raw.byteOffset + base + p.w8, p.n * 2);
-      p._offs = new Int16Array(raw.buffer, raw.byteOffset + base + p.offs, p.n * 3);
-      p._uv = new Uint16Array(raw.buffer, raw.byteOffset + base + p.uv, p.n * 2);
-      p._idx = new Uint16Array(raw.buffer, raw.byteOffset + base + p.idx, p.m);
+      p._refs = new Uint16Array(buf, base + p.refs, p.n * 3); p._w8 = new Int16Array(buf, base + p.w8, p.n * 2); p._offs = new Int16Array(buf, base + p.offs, p.n * 3);
+      p._uv = new Uint16Array(buf, base + p.uv, p.n * 2); p._idx = new Uint16Array(buf, base + p.idx, p.m);
     }
     items.set(it.id, it);
   }
   return { items, list: header.items };
 }
 
-async function loadPack(b64) {
-  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  return loadPackBytes(bin.buffer);
-}
-
-async function packBytesFromUrl(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('pack ' + res.status + ' ' + url);
-  return res.arrayBuffer();
-}
-
 async function packB64FromUrl(url) {
-  const bytes = new Uint8Array(await packBytesFromUrl(url));
+  const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
   let bin = '';
   const chunk = 16384;
   for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
@@ -421,7 +403,7 @@ class Character {
   }
   commit() {
     this._dirty = true;
-    if (!this._busy && !this._queued) this._p = this._runQueued();
+    if (!this._busy && !this._queued) this._p = this._lite ? this._run() : this._runQueued();
     return this._p;
   }
   async _runQueued() {
@@ -439,7 +421,7 @@ class Character {
       while (this._dirty) {
         this._dirty = false;
         try {
-          await Promise.race([this.avatar.setConfig(this._patch()), new Promise((_, rej) => setTimeout(() => rej(new Error('setConfig timeout')), 30000))]);
+          await this.avatar.setConfig(this._patch());
           if (this._syncWear()) this.avatar.reshape();
           this.paintDirty = true; this.onChange && this.onChange();
         } catch (e) { console.warn('rebuild', e); break; }
@@ -576,7 +558,7 @@ class Character {
     }
     return changed;
   }
-  _tintRec(rec, w) { const c = this.state.wearColor[w.slot]; if (c) rec.mesh.material.color.set(c); else if (w.it.tint) rec.mesh.material.color.setRGB(...w.p.color); if (w.slot === 'nails') rec.mesh.material.color.set(this.state.nailColor); if (w.slot === 'toenails') rec.mesh.material.color.set(this.state.toeColor); if (w.slot === 'beard' && !c && this.state.hairColor) rec.mesh.material.color.set(this.state.hairColor); }
+  _tintRec(rec, w) { const c = this.state.wearColor[w.slot]; if (c) rec.mesh.material.color.set(c); else if (w.it.tint) rec.mesh.material.color.setRGB(...w.p.color); if (w.slot === 'nails') rec.mesh.material.color.set(this.state.nailColor); if (w.slot === 'toenails') rec.mesh.material.color.set(this.state.toeColor); }
   _makeRec(w) {
     const { p, it, slot } = w, n = p.n, mh = this.avatar.mh;
     
@@ -1073,7 +1055,7 @@ class Character {
     const Fh = fr(0, 0, 'LeftUpLeg', 'RightUpLeg', 'Spine1', 'Hips'), Fc = fr(0, 0, 'LeftArm', 'RightArm', 'Neck', 'Spine1'), Fhd = S.ix.LeftEye !== undefined ? fr(0, 0, 'LeftEye', 'RightEye', 'HeadTop_End', 'Head') : Fc;
     const R = c.restF || (c.restF = (() => { const sk = S.restWp, g = k => sk[S.ix[k]]; const mm = v => v.set(v.x * sx, v.y, v.z * F); const f = (a, b, c1, c2) => this._frameQ(mm(g(a).clone().sub(g(b))), mm(g(c1).clone().sub(g(c2)))); return { h: f('LeftUpLeg', 'RightUpLeg', 'Spine1', 'Hips'), c: f('LeftArm', 'RightArm', 'Neck', 'Spine1'), hd: S.ix.LeftEye !== undefined ? f('LeftEye', 'RightEye', 'HeadTop_End', 'Head') : f('LeftArm', 'RightArm', 'Neck', 'Spine1') }; })());
     const Dh = Fh.clone().multiply(R.h.clone().invert()), Dc = Fc.clone().multiply(R.c.clone().invert()), Dhd = Fhd.clone().multiply(R.hd.clone().invert());
-    for (const sd of ['Left', 'Right']) { const ci = idx[sd + 'Shoulder']; if (ci !== undefined) { this.aimDir[ci].copy(this.dirRest[ci]).applyQuaternion(Dc); this.hasAim[ci] = 1; } }
+    for (const sd of ['Left', 'Right']) { const ci = idx[sd + 'Shoulder']; if (ci !== undefined && this.dirRest[ci]) { this.aimDir[ci].copy(this.dirRest[ci]).applyQuaternion(Dc); this.hasAim[ci] = 1; } }
     const full = (k, q) => { const i = idx[k]; if (i === undefined) return; this.fullQ[i].copy(q); this.hasFull[i] = 1; };
     const sl = (a, b, t) => a.clone().slerp(b, t);
     full('Hips', Dh); full('Spine', sl(Dh, Dc, .34)); full('Spine1', sl(Dh, Dc, .68)); full('Spine2', Dc); full('Neck', sl(Dc, Dhd, .5)); full('Head', Dhd);
@@ -1381,15 +1363,7 @@ class HumanLibrary {
     installMorphs(engine, pkg);
     let pack = { items: new Map(), list: [] };
     let packB64 = opts.packB64 || null;
-    if (!packB64 && opts.packUrl) {
-      const urls = [opts.packUrl, opts.packUrl.endsWith('.gz') ? opts.packUrl.slice(0, -3) : opts.packUrl + '.gz'];
-      let lastErr = null;
-      for (const u of urls) {
-        try { pack = await loadPackBytes(await packBytesFromUrl(u)); lastErr = null; break; }
-        catch (e) { console.error('pack', u, e); lastErr = e; }
-      }
-      if (!pack.list.length) st('Пак мешей не загрузился (' + (lastErr && lastErr.message || lastErr) + ') — одежды и бород из пака не будет');
-    }
+    if (!packB64 && opts.packUrl) { try { packB64 = await packB64FromUrl(opts.packUrl); } catch (e) { console.error('pack fetch', e); } }
     if (packB64) { st('Распаковка пака мешей (одежда, бельё, борода…)'); try { pack = await loadPack(packB64); } catch (e) { console.error('pack', e); } }
     return new HumanLibrary(engine, pkg, base, opts, pack);
   }

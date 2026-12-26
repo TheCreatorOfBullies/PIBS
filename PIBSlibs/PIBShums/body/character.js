@@ -53,7 +53,7 @@ export class Character {
   }
   commit() {
     this._dirty = true;
-    if (!this._busy && !this._queued) this._p = this._runQueued();
+    if (!this._busy && !this._queued) this._p = this._lite ? this._run() : this._runQueued();
     return this._p;
   }
   async _runQueued() {
@@ -71,7 +71,7 @@ export class Character {
       while (this._dirty) {
         this._dirty = false;
         try {
-          await Promise.race([this.avatar.setConfig(this._patch()), new Promise((_, rej) => setTimeout(() => rej(new Error('setConfig timeout')), 30000))]);
+          await this.avatar.setConfig(this._patch());
           if (this._syncWear()) this.avatar.reshape();
           this.paintDirty = true; this.onChange && this.onChange();
         } catch (e) { console.warn('rebuild', e); break; }
@@ -208,7 +208,7 @@ export class Character {
     }
     return changed;
   }
-  _tintRec(rec, w) { const c = this.state.wearColor[w.slot]; if (c) rec.mesh.material.color.set(c); else if (w.it.tint) rec.mesh.material.color.setRGB(...w.p.color); if (w.slot === 'nails') rec.mesh.material.color.set(this.state.nailColor); if (w.slot === 'toenails') rec.mesh.material.color.set(this.state.toeColor); if (w.slot === 'beard' && !c && this.state.hairColor) rec.mesh.material.color.set(this.state.hairColor); }
+  _tintRec(rec, w) { const c = this.state.wearColor[w.slot]; if (c) rec.mesh.material.color.set(c); else if (w.it.tint) rec.mesh.material.color.setRGB(...w.p.color); if (w.slot === 'nails') rec.mesh.material.color.set(this.state.nailColor); if (w.slot === 'toenails') rec.mesh.material.color.set(this.state.toeColor); }
   _makeRec(w) {
     const { p, it, slot } = w, n = p.n, mh = this.avatar.mh;
     
@@ -705,7 +705,7 @@ export class Character {
     const Fh = fr(0, 0, 'LeftUpLeg', 'RightUpLeg', 'Spine1', 'Hips'), Fc = fr(0, 0, 'LeftArm', 'RightArm', 'Neck', 'Spine1'), Fhd = S.ix.LeftEye !== undefined ? fr(0, 0, 'LeftEye', 'RightEye', 'HeadTop_End', 'Head') : Fc;
     const R = c.restF || (c.restF = (() => { const sk = S.restWp, g = k => sk[S.ix[k]]; const mm = v => v.set(v.x * sx, v.y, v.z * F); const f = (a, b, c1, c2) => this._frameQ(mm(g(a).clone().sub(g(b))), mm(g(c1).clone().sub(g(c2)))); return { h: f('LeftUpLeg', 'RightUpLeg', 'Spine1', 'Hips'), c: f('LeftArm', 'RightArm', 'Neck', 'Spine1'), hd: S.ix.LeftEye !== undefined ? f('LeftEye', 'RightEye', 'HeadTop_End', 'Head') : f('LeftArm', 'RightArm', 'Neck', 'Spine1') }; })());
     const Dh = Fh.clone().multiply(R.h.clone().invert()), Dc = Fc.clone().multiply(R.c.clone().invert()), Dhd = Fhd.clone().multiply(R.hd.clone().invert());
-    for (const sd of ['Left', 'Right']) { const ci = idx[sd + 'Shoulder']; if (ci !== undefined) { this.aimDir[ci].copy(this.dirRest[ci]).applyQuaternion(Dc); this.hasAim[ci] = 1; } }
+    for (const sd of ['Left', 'Right']) { const ci = idx[sd + 'Shoulder']; if (ci !== undefined && this.dirRest[ci]) { this.aimDir[ci].copy(this.dirRest[ci]).applyQuaternion(Dc); this.hasAim[ci] = 1; } }
     const full = (k, q) => { const i = idx[k]; if (i === undefined) return; this.fullQ[i].copy(q); this.hasFull[i] = 1; };
     const sl = (a, b, t) => a.clone().slerp(b, t);
     full('Hips', Dh); full('Spine', sl(Dh, Dc, .34)); full('Spine1', sl(Dh, Dc, .68)); full('Spine2', Dc); full('Neck', sl(Dc, Dhd, .5)); full('Head', Dhd);

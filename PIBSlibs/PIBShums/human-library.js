@@ -928,7 +928,7 @@ class Character {
     const rdr = Character.renderer; if (!rdr || !this.ready) return;
     const list = this._paintList(), st = this.state, tats = st.tattoos.filter(t => t.tri && Character.tattooTex && Character.tattooTex(t.id)), moles = st.moleList || [];
     const have = list.length || tats.length || moles.length;
-    if (!have) { this.UB.uOver.value = this.sweatTex = this.overTex = this._empty || (this._empty = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })()); this.UB.uSweat.value = this.UB.uOver.value; this.paintDirty = false; return; }
+    if (!have) { this.UB.uOver.value = this.sweatTex = this.overTex = this._empty || (this._empty = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })()); this.UB.uSweat.value = this.UB.uOver.value; this.paintDirty = false; this._bakeErr = null; return; }
     const B = Character._bake || (Character._bake = Character._initBake());
     const size = Character.bakeSize || 2048;
     if (!this.rtC) { const o = { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false, colorSpace: THREE.NoColorSpace }; this.rtC = new THREE.WebGLRenderTarget(size, size, o); this.rtS = new THREE.WebGLRenderTarget(size >> 1, size >> 1, { ...o }); this.rtC.texture.anisotropy = 8; }
@@ -940,6 +940,7 @@ class Character {
     U.uMoleN.value = ml.length;
     const old = rdr.getRenderTarget(), oc = rdr.getClearColor(new THREE.Color()), oa = rdr.getClearAlpha(), oAuto = rdr.autoClear, ost = rdr.shadowMap.autoUpdate;
     rdr.shadowMap.autoUpdate = false; rdr.autoClear = false; rdr.setClearColor(0x000000, 0);
+    const progSeen = new Set(rdr.info.programs);
     try {
       B.mesh.material = M; B.mesh.material.blending = THREE.NoBlending;
       U.uPass.value = 0; rdr.setRenderTarget(this.rtC); rdr.clear(); rdr.render(B.scene, B.cam);
@@ -954,11 +955,12 @@ class Character {
     } finally {
       rdr.setRenderTarget(old); rdr.setClearColor(oc, oa); rdr.autoClear = oAuto; rdr.shadowMap.autoUpdate = ost;
     }
-    this.UB.uOver.value = this.rtC.texture; this.paintDirty = false;
+    this.UB.uOver.value = this.rtC.texture; this.paintDirty = false; this._bakeErr = null;
+    for (const pr of rdr.info.programs) if (progSeen.has(pr)) continue; else if (pr.diagnostics && pr.diagnostics.runnable === false) this._bakeErr = 'краска: шейдер не скомпилировался';
   }
   static _initBake() {
     const vs = `varying vec3 vP; varying vec3 vN; void main(){ vP = position; vN = normal; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
-    const fs = `precision highp float; varying vec3 vP; varying vec3 vN;
+    const fs = `varying vec3 vP; varying vec3 vN;
     uniform vec3 uA[36]; uniform vec3 uB[36]; uniform vec3 uC[36]; uniform vec4 uQ[36]; uniform int uCount; uniform vec4 uMole[32]; uniform int uMoleN; uniform int uPass;
     float hash(vec3 p){ p = fract(p*0.3183099+.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
     float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
@@ -982,7 +984,7 @@ class Character {
     }`;
     const mk = () => Array.from({ length: 36 }, () => new V3());
     const blob = new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, side: THREE.DoubleSide, depthTest: false, depthWrite: false, uniforms: { uA: { value: mk() }, uB: { value: mk() }, uC: { value: mk() }, uQ: { value: Array.from({ length: 36 }, () => new V4()) }, uCount: { value: 0 }, uMole: { value: Array.from({ length: 32 }, () => new V4()) }, uMoleN: { value: 0 }, uPass: { value: 0 } } });
-    const tfs = `precision highp float; varying vec3 vP; varying vec3 vN; uniform sampler2D uTex; uniform vec3 uC,uN,uU,uR,uTint; uniform float uSize,uAlpha,uMono;
+    const tfs = `varying vec3 vP; varying vec3 vN; uniform sampler2D uTex; uniform vec3 uC,uN,uU,uR,uTint; uniform float uSize,uAlpha,uMono;
     void main(){ vec3 d=vP-uC; vec2 t=vec2(dot(d,uR),dot(d,uU))/(2.0*uSize)+0.5; if(t.x<0.0||t.x>1.0||t.y<0.0||t.y>1.0) discard; if(abs(dot(d,uN))>uSize*0.9) discard;
       float facing = smoothstep(0.15,0.6,dot(normalize(vN),uN)); vec4 tx=texture2D(uTex,t); float a=tx.a*uAlpha*facing; if(a<0.004) discard; vec3 col = uMono>0.5 ? uTint : tx.rgb; gl_FragColor=vec4(col*a,a); }`;
     const tat = new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: tfs, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
@@ -1208,7 +1210,7 @@ class Character {
     if (this._skipSolve) { this._aFromTarget(); this._skipSolve = false; } else this._solve();
     if (Object.keys(this.ctrl.ik).length && !(this.rag && this.rag.active)) { this._applyPose(dt, true); this._applyIK(); this._solve(); }
     this._applyPose(dt); this._reactStep(dt); this._physics(dt); this._blink(dt); this._fxStep(dt);
-    if (this.paintDirty && !this._busy) { const now = performance.now(); if (!this._lastBake || now - this._lastBake >= 120) { this._lastBake = now; try { this.bakePaint(); } catch (e) { console.warn('bake', e); this.paintDirty = false; } } }
+    if (this.paintDirty && !this._busy) { const now = performance.now(); if (!this._lastBake || now - this._lastBake >= 120) { this._lastBake = now; try { this.bakePaint(); } catch (e) { console.warn('bake', e); this.paintDirty = false; this._bakeErr = 'краска: ' + String(e && e.message || e).slice(0, 60); } } }
   }
 
    

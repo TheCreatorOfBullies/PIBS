@@ -214,7 +214,7 @@ function presetCard(kind, group, p, frame, on, pick) {
 function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
-  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Первый-', 'человек'], pose: 'M_Standing_Idle_001', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; st.eyes = 'brown'; magHair(st, 'm'); },
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['ONE STEP', 'CLOSER'], pose: 'M_Standing_Idle_001', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; st.eyes = 'brown'; magHair(st, 'm'); },
     added: [
       'Редактор персонажей: тело, лицо, кожа, волосы, одежда.',
       'Родинки и татуировки на теле персонажа.',
@@ -302,7 +302,7 @@ function magBuildSheets() {
   MAG.forEach((m, i) => {
     const img = el('img', { class: 'mag-person', alt: '' });
     const titleWrap = el('div', { class: 'mag-titlewrap' });
-    titleWrap.innerHTML = '<svg viewBox="0 0 1000 400" role="img" aria-label="' + m.cover.join('') + '"><text x="6" y="190" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[0].toUpperCase() + '</text><text x="6" y="385" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[1].toUpperCase() + '</text></svg>';
+    titleWrap.innerHTML = '<svg viewBox="0 0 1000 400" role="img" aria-label="' + m.cover.join(' ') + '"><text x="6" y="190" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[0].toUpperCase() + '</text><text x="6" y="385" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[1].toUpperCase() + '</text></svg>';
     const cover = el('div', { class: 'mag-sheet mag-cover' },
       titleWrap,
       img);

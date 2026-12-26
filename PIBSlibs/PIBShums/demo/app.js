@@ -64,6 +64,8 @@ const social = { mode: null, t: 0, rel: 0, auto: false, timer: 0, tool: 'orbit' 
 const chars = []; let cur = 0; const C = () => chars[cur] || chars[0];
 const statusEl = $('#status');
 const setBusy = b => { statusEl.classList.toggle('busy', b); statusEl.lastElementChild.textContent = b ? 'обновление…' : 'готов'; };
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); statusEl.lastElementChild.textContent = 'рендер потерян, восстанавливаю…'; setTimeout(() => { try { renderer.forceContextRestore(); } catch (err) {} }, 700); });
+canvas.addEventListener('webglcontextrestored', () => { for (const c of chars) c.paintDirty = true; statusEl.lastElementChild.textContent = 'готов'; });
 async function addChar(sex = 'm', race = 'european', build = 'slim') {
   for (const c of chars) { try { await c._p; } catch (e) {} }
   const ch = new Character(lib); scene.add(ch.group); ch.onBusy = b => setBusy(chars.some(c => c._busy)); ch.onChange = () => { ch._thumbSig = null; };
@@ -188,7 +190,7 @@ const TONE_HEX = { porcelain: '#f4dccf', fair: '#efc9b0', light: '#e5b999', beig
 const tabs = [['chars', 'users', 'Модель'], ['body', 'person-standing', 'Тело'], ['face', 'smile', 'Лицо'], ['skin', 'droplets', 'Кожа'], ['hair', 'scissors', 'Волосы'], ['cloth', 'shirt', 'Одежда'], ['acc', 'gem', 'Пирсинг'], ['tat', 'pen-tool', 'Тату'], ['anim', 'activity', 'Анимации'], ['inter', 'heart-handshake', 'Взаимодействие'], ['file', 'save', 'Файл']];
 let tab = 'chars'; const body = $('#body'), tabsEl = $('#tabs');
 for (const [k, i, l] of tabs) tabsEl.append(el('button', { 'data-t': k, onclick: () => { tab = k; render(); body.scrollTop = 0; } }, ic(i), l));
-const S = () => C().state; const commit = () => C().commit();
+const S = () => C().state; let _cAt = 0, _cTimer = null; const commit = () => { const now = performance.now(); if (now - _cAt >= 100) { _cAt = now; C().commit(); } else { clearTimeout(_cTimer); _cTimer = setTimeout(() => { _cAt = performance.now(); C().commit(); }, 110); } };
 function slider(label, get, set, min = 0, max = 1, step = 0.01, fmt) {
   const out = el('output'), inp = el('input', { type: 'range', min, max, step }); const show = v => { out.textContent = fmt ? fmt(v) : (+v).toFixed(2); };
   inp.value = get(); show(inp.value); inp.addEventListener('input', () => { show(inp.value); set(parseFloat(inp.value)); });
@@ -267,7 +269,7 @@ function tabSkin() {
   n.push(el('p', { class: 'note' }, 'Всё рисуется на текстуре по UV-развёртке текущего тела и следует за морфами.'));
   return n;
 }
-function setMoles(n) { const c = C(), L = c.state.moleList || (c.state.moleList = []); let seed = 12345 + (c.state.age * 1000 | 0); const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; while (L.length > n) L.pop(); const g = c.avatar.body.geometry.attributes.position, mh = c.avatar.mh; while (L.length < n) { const gi = Math.floor(rnd() * g.count), y = g.getY(gi); if (y < c.height * .08 || y > c.height * .98) continue; L.push({ i: mh[gi], r: .7 + rnd() * .8 }); } c.paintDirty = true; }
+function setMoles(n) { const c = C(), L = c.state.moleList || (c.state.moleList = []); let seed = 12345 + (c.state.age * 1000 | 0); const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; while (L.length > n) L.pop(); const g = c.avatar.body.geometry.attributes.position, mh = c.avatar.mh; let guard = 0; while (L.length < n && ++guard <= 10000) { const gi = Math.floor(rnd() * g.count), y = g.getY(gi); if (y < c.height * .08 || y > c.height * .98) continue; L.push({ i: mh[gi], r: .7 + rnd() * .8 }); } c.paintDirty = true; }
 
 function hairRow(list, cur_, pick) { const g = el('div', { class: 'grid g3' }); list.forEach(h => g.append(el('button', { class: 'card thumb' + (cur_ === h.id ? ' on' : ''), onclick: () => pick(h.id) }, h.preview ? el('img', { src: h.preview, loading: 'lazy', alt: h.label }) : el('div', { class: 'ph' }, '·'), el('div', {}, h.label)))); return g; }
 function tabHair() {

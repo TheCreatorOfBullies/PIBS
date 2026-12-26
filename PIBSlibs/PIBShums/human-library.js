@@ -940,17 +940,20 @@ class Character {
     U.uMoleN.value = ml.length;
     const old = rdr.getRenderTarget(), oc = rdr.getClearColor(new THREE.Color()), oa = rdr.getClearAlpha(), oAuto = rdr.autoClear, ost = rdr.shadowMap.autoUpdate;
     rdr.shadowMap.autoUpdate = false; rdr.autoClear = false; rdr.setClearColor(0x000000, 0);
-    B.mesh.material = M; B.mesh.material.blending = THREE.NoBlending;
-    U.uPass.value = 0; rdr.setRenderTarget(this.rtC); rdr.clear(); rdr.render(B.scene, B.cam);
+    try {
+      B.mesh.material = M; B.mesh.material.blending = THREE.NoBlending;
+      U.uPass.value = 0; rdr.setRenderTarget(this.rtC); rdr.clear(); rdr.render(B.scene, B.cam);
     
-    for (const t of tats) {
-      const fr = this._tattooFrame(t), T = B.tat, TU = T.uniforms; TU.uTex.value = Character.tattooTex(t.id);
-      TU.uC.value.copy(fr.C); TU.uN.value.copy(fr.N); TU.uU.value.copy(fr.U); TU.uR.value.copy(fr.R); TU.uSize.value = (t.size || 0.08) * this.s; TU.uAlpha.value = t.alpha === undefined ? .92 : t.alpha; TU.uTint.value.set(...(new THREE.Color(t.color || '#1b1a24')).toArray()); TU.uMono.value = t.mono === false ? 0 : 1;
-      B.mesh.material = T; rdr.render(B.scene, B.cam);
+      for (const t of tats) {
+        const fr = this._tattooFrame(t), T = B.tat, TU = T.uniforms; TU.uTex.value = Character.tattooTex(t.id);
+        TU.uC.value.copy(fr.C); TU.uN.value.copy(fr.N); TU.uU.value.copy(fr.U); TU.uR.value.copy(fr.R); TU.uSize.value = (t.size || 0.08) * this.s; TU.uAlpha.value = t.alpha === undefined ? .92 : t.alpha; TU.uTint.value.set(...(new THREE.Color(t.color || '#1b1a24')).toArray()); TU.uMono.value = t.mono === false ? 0 : 1;
+        B.mesh.material = T; rdr.render(B.scene, B.cam);
+      }
+      if (list.some(b => b.mode === 3)) { U.uPass.value = 1; B.mesh.material = M; M.blending = THREE.NoBlending; rdr.setRenderTarget(this.rtS); rdr.clear(); rdr.render(B.scene, B.cam); this.UB.uSweat.value = this.rtS.texture; }
+      else this.UB.uSweat.value = this._empty || (this._empty = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })());
+    } finally {
+      rdr.setRenderTarget(old); rdr.setClearColor(oc, oa); rdr.autoClear = oAuto; rdr.shadowMap.autoUpdate = ost;
     }
-    if (list.some(b => b.mode === 3)) { U.uPass.value = 1; B.mesh.material = M; M.blending = THREE.NoBlending; rdr.setRenderTarget(this.rtS); rdr.clear(); rdr.render(B.scene, B.cam); this.UB.uSweat.value = this.rtS.texture; }
-    else this.UB.uSweat.value = this._empty || (this._empty = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })());
-    rdr.setRenderTarget(old); rdr.setClearColor(oc, oa); rdr.autoClear = oAuto; rdr.shadowMap.autoUpdate = ost;
     this.UB.uOver.value = this.rtC.texture; this.paintDirty = false;
   }
   static _initBake() {
@@ -1205,7 +1208,7 @@ class Character {
     if (this._skipSolve) { this._aFromTarget(); this._skipSolve = false; } else this._solve();
     if (Object.keys(this.ctrl.ik).length && !(this.rag && this.rag.active)) { this._applyPose(dt, true); this._applyIK(); this._solve(); }
     this._applyPose(dt); this._reactStep(dt); this._physics(dt); this._blink(dt); this._fxStep(dt);
-    if (this.paintDirty && !this._busy) { try { this.bakePaint(); } catch (e) { console.warn('bake', e); this.paintDirty = false; } }
+    if (this.paintDirty && !this._busy) { const now = performance.now(); if (!this._lastBake || now - this._lastBake >= 120) { this._lastBake = now; try { this.bakePaint(); } catch (e) { console.warn('bake', e); this.paintDirty = false; } } }
   }
 
    

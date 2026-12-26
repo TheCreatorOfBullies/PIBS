@@ -299,7 +299,6 @@ function magBuildSheets() {
     const img = el('img', { class: 'mag-person', alt: '' });
     const head = el('h1', { class: 'mag-headline' }); head.innerHTML = m.cover.join('<br>');
     const head2 = el('h2', { class: 'mag-title2' }); head2.innerHTML = m.cover.join('<br>');
-    const dots = el('span', { class: 'mag-dots' }, MAG.map((mm, j) => el('button', { class: 'mag-dot' + (j === i ? ' on' : ''), 'aria-label': mm.v, onclick: () => magShow(j * 2, j > i ? 'up' : 'down') })));
     const cover = el('div', { class: 'mag-sheet mag-cover' },
       el('div', { class: 'mag-ghost' }, m.no),
       el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений · ', el('span', {}, m.v))),
@@ -307,8 +306,10 @@ function magBuildSheets() {
         el('span', { class: 'mag-ver' }, m.v), head,
         el('div', { class: 'mag-rule' }),
         el('p', { class: 'mag-dek' }, m.dek)),
+      el('div', { class: 'mag-ground' }),
       img,
-      el('div', { class: 'mag-foot' }, dots, el('span', { class: 'mag-count' }, m.no + ' / ' + String(MAG.length).padStart(2, '0')), el('span', { class: 'mag-hint' }, 'влево — что внутри · вверх — выпуск')));
+      el('div', { class: 'mag-foot' }, el('span', { class: 'mag-count' }, m.no + ' / ' + String(MAG.length).padStart(2, '0')), el('span', { class: 'mag-hint' }, 'влево — что внутри · вверх — выпуск')));
+    coverThumb(m).then(u => { if (u) img.src = u; });
     const text = el('div', { class: 'mag-sheet mag-text' },
       el('div', { class: 'mag-textin' },
         el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений')),
@@ -316,9 +317,7 @@ function magBuildSheets() {
         head2,
         el('div', { class: 'mag-trule' }),
         el('div', { class: 'mag-paras' }, m.text.map(t => el('p', {}, t))),
-        el('div', { class: 'mag-nav' },
-          el('button', { class: 'mag-btn', onclick: () => magShow(i * 2, 'back') }, '← обложка'),
-          el('button', { class: 'mag-btn', onclick: () => magIssue(1) }, 'следующий выпуск ↑'))));
+        el('div', { class: 'mag-colophon' }, el('span', {}, 'HumanVault'), el('span', {}, 'журнал обновлений'))));
     magSheets.push({ el: cover, issue: i, kind: 'cover', img }, { el: text, issue: i, kind: 'text' });
   });
 }

@@ -90,7 +90,7 @@ function tweenTo(target, dist, az, elv) {
   let dth = sp1.theta - sp0.theta; dth = ((dth + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
   tween = { t: 0, t0: controls.target.clone(), t1: target.clone(), sp0, dth, sp1 };
 }
-function focus(kind) {
+function focus(kind) { document.querySelectorAll('#viewBar button[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === kind));
   const c = C(), s = c.s, h = c.height, P = k => c.bonePos(k), mid = (a, b) => P(a).add(P(b)).multiplyScalar(.5), gp = c.group.position;
   const base = chars.length > 1 ? 1.5 : 1;
   switch (kind) {
@@ -108,7 +108,9 @@ function focus(kind) {
 }
 const views = [['full', 'user', 'Всё тело'], ['face', 'smile', 'Лицо'], ['torso', 'shirt', 'Торс'], ['hand', 'hand', 'Рука'], ['leg', 'footprints', 'Нога'], ['foot', 'move-down', 'Стопа'], ['|'], ['below', 'arrow-up-from-line', 'Снизу'], ['above', 'arrow-down-to-line', 'Сверху'], ['side', 'rotate-3d', 'Сбоку'], ['back', 'undo-2', 'Сзади'], ['|'], ['base', 'rotate-ccw', 'Базовая поза'], ['shot', 'camera', 'Снимок']];
 const vb = $('#viewBar');
-for (const [k, i, l] of views) vb.append(k === '|' ? el('div', { class: 'sep' }) : el('button', { onclick: () => { if (k === 'base') { C().setAnimation('base'); focus('full'); } else if (k === 'shot') shot(); else focus(k); } }, ic(i, l)));
+for (const [k, i, l] of views) vb.append(k === '|' ? el('div', { class: 'sep' }) : el('button', { 'data-view': k, onclick: () => { if (k === 'base') { C().setAnimation('base'); focus('full'); } else if (k === 'shot') shot(); else focus(k); } }, ic(i, l)));
+vb.append(el('div', { class: 'sep' }));
+for (const [t, i, l] of [['orbit', 'mouse-pointer-2', 'Камера'], ['hit', 'hand-metal', 'Бить'], ['touch', 'hand', 'Трогать']]) vb.append(el('button', { 'data-tool': t, onclick: () => setTool(t) }, ic(i, l)));
 function shot() { renderer.render(scene, camera); const a = el('a', { href: renderer.domElement.toDataURL('image/png'), download: 'character.png' }); a.click(); }
 function layout() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; const mobile = w <= 820;
@@ -168,7 +170,7 @@ async function pvRender(sig, st, frame) {
   if (frame === 'face') { tg = c.headCenter().add(new V3(0, .0, 0)); dist = .55 * s; } else if (frame === 'navel') { tg = c.group.localToWorld(c.LMK.navel.clone()); dist = .42 * s; } else if (frame === 'chest') { tg = P('Spine2'); dist = .75 * s; } else if (frame === 'torso') { tg = P('Spine1'); dist = 1.0 * s; }
   else if (frame === 'arm') { tg = P('LeftForeArm'); dist = .85 * s; } else if (frame === 'leg') { tg = P('LeftLeg'); dist = 1.2 * s; } else if (frame === 'glute') { tg = P('Hips'); dist = .9 * s; el_ = 0; } else { tg = P('Spine1'); dist = 2.2 * s; }
   const cam = new THREE.PerspectiveCamera(24, 1, .01, 20); const back = frame === 'glute' ? -1 : 1; cam.position.copy(tg).add(new V3(0, 0, dist * back * c.F)); cam.lookAt(tg);
-  const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(); renderer.setRenderTarget(pvRT); renderer.setClearColor(0x2a2320, 1); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
+  const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(); renderer.setRenderTarget(pvRT); renderer.setClearColor(0xe9dcd2, 1); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
   const buf = new Uint8Array(200 * 200 * 4); renderer.readRenderTargetPixels(pvRT, 0, 0, 200, 200, buf); renderer.setRenderTarget(old);
   const cv = document.createElement('canvas'); cv.width = cv.height = 200; const g2 = cv.getContext('2d'), id = g2.createImageData(200, 200); for (let y = 0; y < 200; y++) id.data.set(buf.subarray((199 - y) * 800, (200 - y) * 800), y * 800); g2.putImageData(id, 0, 0); return cv.toDataURL('image/jpeg', .85);
 }
@@ -189,7 +191,7 @@ function presetCard(kind, group, p, frame, on, pick) {
 const TONE_HEX = { porcelain: '#f4dccf', fair: '#efc9b0', light: '#e5b999', beige: '#e0b48c', warm: '#d6a679', olive: '#c2956a', tan: '#b07f55', caramel: '#9b6a46', chestnut: '#855a3b', mocha: '#6d4a31', brown: '#5b3c28', deep: '#47301f', ebony: '#35231a' };
 const tabs = [['chars', 'users', 'Модель'], ['body', 'person-standing', 'Тело'], ['face', 'smile', 'Лицо'], ['skin', 'droplets', 'Кожа'], ['hair', 'scissors', 'Волосы'], ['cloth', 'shirt', 'Одежда'], ['acc', 'gem', 'Пирсинг'], ['tat', 'pen-tool', 'Тату'], ['anim', 'activity', 'Анимации'], ['inter', 'heart-handshake', 'Взаимодействие'], ['file', 'save', 'Файл']];
 let tab = 'chars'; const body = $('#body'), tabsEl = $('#tabs');
-for (const [k, i, l] of tabs) tabsEl.append(el('button', { 'data-t': k, onclick: () => { tab = k; render(); body.scrollTop = 0; } }, ic(i), l));
+for (const [k, i, l] of tabs) tabsEl.append(el('button', { 'data-t': k, onclick: () => { tab = k; render(); body.scrollTop = 0; body.classList.remove('anim'); void body.offsetWidth; body.classList.add('anim'); } }, ic(i), l));
 const S = () => C().state; let _cAt = 0, _cTimer = null; const commit = () => { const now = performance.now(); if (now - _cAt >= 100) { _cAt = now; C().commit(); } else { clearTimeout(_cTimer); _cTimer = setTimeout(() => { _cAt = performance.now(); C().commit(); }, 110); } };
 function slider(label, get, set, min = 0, max = 1, step = 0.01, fmt) {
   const out = el('output'), inp = el('input', { type: 'range', min, max, step }); const show = v => { out.textContent = fmt ? fmt(v) : (+v).toFixed(2); };
@@ -199,7 +201,15 @@ function slider(label, get, set, min = 0, max = 1, step = 0.01, fmt) {
 const dsl = (id, label, min = -1, max = 1) => { const d = lib.catalog.details.find(x => x.id === id); return slider(label || RU[id] || (d && d.label) || id, () => S().detail[id] || 0, v => { S().detail[id] = v; commit(); }, min, max); };
 const swatches = (list, isOn, pick) => { const w = el('div', { class: 'sws' }); list.forEach(([id, col, title]) => w.append(el('button', { title: title || id, style: `background:${col}`, class: isOn(id) ? 'on' : '', onclick: () => { pick(id); render(); } }))); return w; };
 const seg = (opts, isOn, pick) => el('div', { class: 'seg' }, opts.map(([id, l]) => el('button', { class: 'btn' + (isOn(id) ? ' on' : ''), onclick: () => { pick(id); render(); } }, l)));
-const det = (title, open, ...kids) => { const d = el('details', open ? { open: '' } : {}, el('summary', {}, title)); const i = el('div', { class: 'in' }); kids.flat().forEach(k => k && i.append(k)); d.append(i); return d; };
+const accState = new Map();
+const det = (title, open, ...kids) => {
+  const key = tab + '|' + title, isOpen = accState.has(key) ? accState.get(key) : !!open;
+  const head = el('button', { class: 'acc-h' }, el('span', {}, title), el('span', { class: 'chev' }, ic('chevron-down')));
+  const inner = el('div', { class: 'acc-in' }); kids.flat().forEach(k => k && inner.append(k));
+  const d = el('div', { class: 'acc' + (isOpen ? ' open' : '') }, head, el('div', { class: 'acc-b' }, inner));
+  head.onclick = () => { const o = !d.classList.contains('open'); d.classList.toggle('open', o); accState.set(key, o); };
+  return d;
+};
 const fitOk = f => f === 'unisex' || f === 'any' || (f === 'female') === (C().state.gender < .5) || f === 'u' || f === (C().state.gender < .5 ? 'f' : 'm');
 const sexTag = s => (s === 'f' ? 'Ж' : s === 'm' ? 'М' : 'общ.');
 
@@ -224,7 +234,6 @@ function tabChars() {
   n.push(rg);
   n.push(el('h3', {}, 'Комплекция')); n.push(seg(Object.entries(HL.BUILDS).map(([k, v]) => [k, v.label]), id => s.build === id, id => load(s.sex, s.race, id)));
   n.push(el('div', { class: 'grid g2', style: 'margin-top:10px' }, el('button', { class: 'btn', onclick: () => { const rs = Object.keys(HL.RACES), bs = Object.keys(HL.BUILDS); load(Math.random() < .5 ? 'm' : 'f', rs[Math.random() * rs.length | 0], bs[Math.random() * bs.length | 0]); } }, ic('dices', 'Случайный')), el('button', { class: 'btn', onclick: () => focus('full') }, ic('scan', 'Целиком'))));
-  n.push(el('p', { class: 'note' }, 'Смена пола, происхождения или комплекции пересобирает тело; одежду, причёску, пирсинг и тату можно сохранить — после этого всё тонко настраивается во вкладках.'));
   return n;
 }
 async function load(sex, race, build) { const c = C(), keep = c.toJSON(); const st = HL.makeState(sex, race, build, keep); if (sex !== keep.sex) { st.wear.uw = sex === 'f' ? 'uw_classic' : 'uw_trunks1'; st.wear.top = null; st.wear.bottom = null; st.hair = null; st.wear.beard = null; } await c.loadState(st); render(); }
@@ -233,7 +242,7 @@ function removeChar() { const c = chars.splice(cur, 1)[0]; scene.remove(c.group)
 function tabBody() {
   const s = S(), n = [];
   n.push(det('Общее', true, slider('Возраст', () => s.age, v => { s.age = v; commit(); }, 0, 1, .01, v => Math.round(18 + 72 * v)), slider('Рост', () => s.height, v => { s.height = v; commit(); }), slider('Вес', () => s.weight, v => { s.weight = v; commit(); }), slider('Мышечная масса', () => s.muscle, v => { s.muscle = v; commit(); }), slider('Пропорции', () => s.proportions, v => { s.proportions = v; commit(); }), slider('Пол (♀ → ♂)', () => s.gender, v => { s.gender = v; commit(); })));
-  n.push(det('1 · Голова', false, el('p', { class: 'note' }, 'Черты лица — во вкладке «Лицо».'), scaleRow('Размер головы', 'head', .82, 1.22), dsl('headWidth'), dsl('headHeight'), dsl('headDepth')));
+  n.push(det('1 · Голова', false, scaleRow('Размер головы', 'head', .82, 1.22), dsl('headWidth'), dsl('headHeight'), dsl('headDepth')));
   n.push(det('2 · Шея', false, dsl('neckWidth'), dsl('neckLength'), scaleRow('Длина шеи (кости)', 'neckLen', .7, 1.4), scaleRow('Толщина шеи (кости)', 'neckThick', .75, 1.4), slider('Трапеции', () => s.detail.traps || 0, v => { s.detail.traps = v; commit(); }, -1, 1)));
   n.push(det('3 · Грудь', false, el('h3', {}, 'Форма'), presetBlock('bust'), slider('Размер', () => s.cupSize, v => { s.cupSize = v; commit(); }), slider('Упругость', () => s.firmness, v => { s.firmness = v; commit(); }), dsl('bustProj'), dsl('bustUpper'), dsl('bustLow'), dsl('bustSide'), dsl('pecs'), dsl('chest'), dsl('shoulders'), scaleRow('Ширина плеч (кости)', 'shoulderW', .8, 1.3)));
   n.push(det('4 · Торс', false, el('h3', {}, 'Пресс'), presetBlock('abs'), dsl('abs4', null, 0, 1), dsl('abs6', null, 0, 1), dsl('abs8', null, 0, 1), dsl('vcut'), dsl('serratus'), el('h3', {}, 'Пупок'), presetBlock('navel'), dsl('nvDepth', null, 0, 1), dsl('nvWide', null, 0, 1), dsl('nvTall', null, 0, 1), dsl('nvRing', null, 0, 1), dsl('nvOut', null, 0, 1),
@@ -262,11 +271,10 @@ function tabSkin() {
   const sk = (label, key, max = 1) => slider(label, () => k[key], v => set(key, v), 0, max);
   n.push(el('h3', {}, 'Тон кожи'), swatches(lib.catalog.tones.map(t => [t.id, TONE_HEX[t.id] || '#ccc']), id => s.tone === id, id => { s.tone = id; commit(); }), slider('Яркость', () => s.skinBright, v => { s.skinBright = v; commit(); }, .6, 1.1));
   n.push(el('h3', {}, 'Смесь происхождения')); for (const [kk, l] of [['african', 'Африканское'], ['asian', 'Азиатское'], ['caucasian', 'Европейское']]) n.push(slider(l, () => s[kk], v => { s[kk] = v; commit(); }));
-  n.push(det('Веснушки и родинки', true, sk('Веснушки', 'frackles'.replace('ck', 'ck') && 'freckles'), el('div', { class: 'sws', style: 'margin:4px 0' }, ['#9a5a36', '#b8764a', '#7a4630', '#c68a5e'].map(c => el('button', { style: `background:${c}`, class: k.frecklesTone === c ? 'on' : '', onclick: () => { set('frecklesTone', c); render(); } }))), slider('Родинки случайно (шт.)', () => (s.moleList || []).length, v => setMoles(Math.round(v)), 0, 24, 1, v => v | 0), slider('Размер своей родинки', () => (moleSelCh === C() && moleSel >= 0 && (C().state.userMoles || [])[moleSel]) ? C().state.userMoles[moleSel].r : (k.moleSize || 1), v => { k.moleSize = v; const c = C(); if (moleSelCh === c && moleSel >= 0 && (c.state.userMoles || [])[moleSel]) c.state.userMoles[moleSel].r = v; c.paintDirty = true; }, 0.3, 3, 0.1, v => '×' + (+v).toFixed(1)), el('p', { class: 'note' }, 'Своих родинок: ' + ((s.userMoles || []).length) + '. Инструмент «Родинка» внизу экрана: клик по телу ставит новую, клик по уже своей — выбирает её (можно тянуть, чтобы двигать; размер — ползунок выше).'), el('div', { style: 'display:flex;gap:6px;margin-top:4px' }, el('button', { class: 'btn sm', onclick: () => { const c = C(), U = c.state.userMoles || []; if (moleSelCh === c && moleSel >= 0 && U[moleSel]) { U.splice(moleSel, 1); moleSel = -1; } else U.pop(); c.paintDirty = true; render(); } }, ic('undo-2', 'Убрать последнюю')), el('button', { class: 'btn sm', onclick: () => { const c = C(); c.state.userMoles = []; moleSel = -1; moleSelCh = null; c.paintDirty = true; render(); } }, ic('trash-2', 'Очистить свои')))));
+  n.push(det('Веснушки и родинки', true, sk('Веснушки', 'frackles'.replace('ck', 'ck') && 'freckles'), el('div', { class: 'sws', style: 'margin:4px 0' }, ['#9a5a36', '#b8764a', '#7a4630', '#c68a5e'].map(c => el('button', { style: `background:${c}`, class: k.frecklesTone === c ? 'on' : '', onclick: () => { set('frecklesTone', c); render(); } }))), slider('Родинки случайно (шт.)', () => (s.moleList || []).length, v => setMoles(Math.round(v)), 0, 24, 1, v => v | 0), slider('Размер своей родинки', () => (moleSelCh === C() && moleSel >= 0 && (C().state.userMoles || [])[moleSel]) ? C().state.userMoles[moleSel].r : (k.moleSize || 1), v => { k.moleSize = v; const c = C(); if (moleSelCh === c && moleSel >= 0 && (c.state.userMoles || [])[moleSel]) c.state.userMoles[moleSel].r = v; c.paintDirty = true; }, 0.3, 3, 0.1, v => '×' + (+v).toFixed(1)), el('button', { class: 'btn' + (tool === 'mole' ? ' on' : ''), style: 'width:100%;margin-top:6px', onclick: () => setTool(tool === 'mole' ? 'orbit' : 'mole') }, ic('circle-dot', tool === 'mole' ? 'Готово — кликайте по телу' : 'Ставить родинки кликом')), el('p', { class: 'note' }, 'Своих родинок: ' + ((s.userMoles || []).length) + '. Клик по телу ставит новую, клик по своей — выбирает; тяните, чтобы двигать.'), el('div', { style: 'display:flex;gap:6px;margin-top:4px' }, el('button', { class: 'btn sm', onclick: () => { const c = C(), U = c.state.userMoles || []; if (moleSelCh === c && moleSel >= 0 && U[moleSel]) { U.splice(moleSel, 1); moleSel = -1; } else U.pop(); c.paintDirty = true; render(); } }, ic('undo-2', 'Убрать последнюю')), el('button', { class: 'btn sm', onclick: () => { const c = C(); c.state.userMoles = []; moleSel = -1; moleSelCh = null; c.paintDirty = true; render(); } }, ic('trash-2', 'Очистить свои')))));
   n.push(det('Румянец', true, sk('Щёки', 'blushCheeks'), sk('Нос и уши', 'blushNose'), sk('Тело: ягодицы, живот, колени, ступни', 'blushBody'), swatches([['#e0606a', '#e0606a'], ['#d9737a', '#d9737a'], ['#c9505a', '#c9505a'], ['#e89a8a', '#e89a8a'], ['#a8455a', '#a8455a']], c => k.blushColor === c, c => set('blushColor', c))));
   n.push(det('Пот, щетина, волосы на теле', false, sk('Пот / блеск', 'sweat'), sk('Щетина', 'stubble'), sk('Волосы на теле', 'bodyHair'), swatches([['#2a1c14', '#2a1c14'], ['#5a3a22', '#5a3a22'], ['#0f0b09', '#0f0b09'], ['#8a6a44', '#8a6a44'], ['#8a8680', '#8a8680']], c => k.hairTone === c, c => set('hairTone', c))));
   n.push(det('Макияж', false, sk('Помада', 'lips'), swatches([['#b0384a', '#b0384a'], ['#7c1f2c', '#7c1f2c'], ['#d9737a', '#d9737a'], ['#c0602c', '#c0602c'], ['#4a1a2a', '#4a1a2a'], ['#d49a9a', '#d49a9a']], c => k.lipColor === c, c => set('lipColor', c)), sk('Тени', 'eyeshadow'), swatches([['#7a4a6a', '#7a4a6a'], ['#3a4a7a', '#3a4a7a'], ['#8a6a44', '#8a6a44'], ['#2a2a2e', '#2a2a2e'], ['#5a8a7a', '#5a8a7a']], c => k.eyeshadowColor === c, c => set('eyeshadowColor', c))));
-  n.push(el('p', { class: 'note' }, 'Всё рисуется на текстуре по UV-развёртке текущего тела и следует за морфами.'));
   return n;
 }
 function setMoles(n) { const c = C(), L = c.state.moleList || (c.state.moleList = []); let seed = 12345 + (c.state.age * 1000 | 0); const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; while (L.length > n) L.pop(); const g = c.avatar.body.geometry.attributes.position, mh = c.avatar.mh; let guard = 0; while (L.length < n && ++guard <= 10000) { const gi = Math.floor(rnd() * g.count), y = g.getY(gi); if (y < c.height * .08 || y > c.height * .98) continue; L.push({ i: mh[gi], r: .7 + rnd() * .8 }); } c.paintDirty = true; }
@@ -323,7 +331,7 @@ function tabAcc() {
 }
 let tatSel = null, tatPending = null, moleSel = -1, moleSelCh = null;
 function tabTat() {
-  const s = S(), n = []; n.push(el('p', { class: 'note' }, 'Выберите рисунок и коснитесь тела — он «приклеится» к поверхности и подстроится под форму. Перетаскивайте по телу, меняйте размер и поворот.'));
+  const s = S(), n = [];
   const g = el('div', { class: 'grid g4' }); Object.keys(TATS).forEach(id => { const cv = tatCanvas(id, 140, '#1c1a24'); cv.style.cssText = 'background:#ecdccf;border-radius:8px;width:100%;aspect-ratio:1'; g.append(el('button', { class: 'card', style: 'padding:3px', title: TAT_LABEL[id], onclick: () => { tatPending = id; setTool('tattoo'); render(); } }, cv)); }); n.push(g);
   if (tatPending) n.push(el('div', { class: 'chip', style: 'margin-top:8px;background:rgba(232,180,143,.2)' }, ic('mouse-pointer-click', 'Коснитесь тела: ' + TAT_LABEL[tatPending])));
   if (s.tattoos.length) { n.push(el('h3', {}, 'На теле')); const w = el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px' }); s.tattoos.forEach((t, i) => w.append(el('button', { class: 'btn sm' + (tatSel === i ? ' on' : ''), onclick: () => { tatSel = i; setTool('tattoo'); render(); } }, TAT_LABEL[t.id]))); n.push(w);
@@ -338,25 +346,19 @@ function tabAnim() {
   for (const [t, list] of POSES) { const g = el('div', { class: 'grid g2' }); list.forEach(([id, l, i]) => g.append(el('button', { class: 'btn sm' + (c.mode === id ? ' on' : ''), onclick: () => { c.animName = id; c.setAnimation(id, { force: true }); render(); } }, ic(i, l)))); g.append(el('button', { class: 'btn sm' + (c.mode === 'base' ? ' on' : ''), onclick: () => { c.setAnimation('base'); render(); } }, ic('rotate-ccw', 'Базовая поза'))); n.push(det(t, false, g)); }
   const ph = S().phys;
   n.push(det('Физика', false, slider('Волосы', () => ph.hair, v => { ph.hair = v; }, 0, 2.5), slider('Ткань', () => ph.cloth, v => { ph.cloth = v; }, 0, 2.5), slider('Тело (грудь, живот, мышцы)', () => ph.body, v => { ph.body = v; }, 0, 3), slider('Ветер', () => ph.wind, v => { ph.wind = v; }, 0, 2)));
-  n.push(el('p', { class: 'note' }, 'Мокап-клипы (Ready Player Me, Mixamo-риг) перенацеливаются на ваше тело: учитываются длины конечностей, толщина, рост. Движение — на месте. Позы и упражнения — авторские (с IK и контактом с полом).'));
   return n;
 }
  
 function tabInter() {
   const n = [];
-  n.push(el('h3', {}, 'Режим касаний'), seg([['orbit', 'Камера'], ['hit', 'Бить'], ['touch', 'Трогать']], id => tool === id, id => setTool(id)));
-  n.push(el('p', { class: 'note' }, 'Бить: клик по NPC — вмятина, покраснение, реакция; если бить в одно место — схватится за него, отступит и упадёт (физика регдолла), полежит и встанет. Трогать: потяните кожу или одежду, отпустите — вернётся пружиной.'));
   if (chars.length < 2) { n.push(el('button', { class: 'btn pri', style: 'width:100%', onclick: async () => { await addChar(S().sex === 'm' ? 'f' : 'm', 'european', 'slim'); cur = 1; render(); focus('full'); } }, ic('user-plus', 'Добавить второго NPC'))); return n; }
-  n.push(el('h3', {}, 'Отношения'), slider('Вражда ← → Любовь', () => social.rel, v => { social.rel = v; }, -1, 1, .01, v => v < -.3 ? 'враги' : v > .3 ? 'любовь' : 'нейтр.'));
-  n.push(el('h3', {}, 'Действия'));
-  const g = el('div', { class: 'grid g2' }); ACTS.forEach(([id, l, i]) => g.append(el('button', { class: 'btn' + (social.mode === id ? ' on' : ''), onclick: () => { startSocial(id); render(); } }, ic(i, l)))); n.push(g);
-  n.push(el('div', { class: 'grid g2', style: 'margin-top:8px' }, el('button', { class: 'btn' + (social.auto ? ' on' : ''), onclick: () => { social.auto = !social.auto; if (social.auto) social.timer = 0; render(); } }, ic('brain', 'ИИ-авто')), el('button', { class: 'btn', onclick: () => { stopSocial(); render(); } }, ic('square', 'Стоп'))));
+  n.push(slider('Отношения', () => social.rel, v => { social.rel = v; }, -1, 1, .01, v => v < -.3 ? 'враги' : v > .3 ? 'любовь' : 'нейтр.'));
+  const g = el('div', { class: 'grid g2', style: 'margin-top:8px' }); ACTS.forEach(([id, l, i]) => g.append(el('button', { class: 'btn' + (social.mode === id ? ' on' : ''), onclick: () => { startSocial(id); render(); } }, ic(i, l)))); n.push(g);
+  n.push(el('div', { class: 'grid g2', style: 'margin-top:8px' }, el('button', { class: 'btn' + (social.auto ? ' on' : ''), onclick: () => { social.auto = !social.auto; if (social.auto) social.timer = 0; render(); } }, ic('brain', 'Авто')), el('button', { class: 'btn', onclick: () => { stopSocial(); render(); } }, ic('square', 'Стоп'))));
   return n;
 }
 let tool = 'orbit';
-const tbar = $('#toolBar');
-function setTool(t) { tool = social.tool = t; [...tbar.children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); canvas.style.cursor = t === 'orbit' ? '' : t === 'hit' ? 'crosshair' : t === 'tattoo' || t === 'mole' ? 'copy' : 'grab'; if (tab === 'inter' || tab === 'tat') render(); }
-for (const [t, i, l] of [['orbit', 'mouse-pointer-2', 'Камера'], ['hit', 'hand-metal', 'Бить'], ['touch', 'hand', 'Трогать'], ['tattoo', 'pen-tool', 'Тату'], ['mole', 'circle-dot', 'Родинка']]) tbar.append(el('button', { 'data-t': t, onclick: () => setTool(t) }, ic(i, l)));
+function setTool(t) { tool = social.tool = t; document.querySelectorAll('#viewBar button[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t)); canvas.style.cursor = t === 'orbit' ? '' : t === 'hit' ? 'crosshair' : t === 'tattoo' || t === 'mole' ? 'copy' : 'grab'; const hint = $('#hint'); hint.style.display = t === 'mole' ? 'block' : 'none'; if (t === 'mole') hint.textContent = 'Клик по телу — новая родинка, по своей — выбрать'; if (tab === 'inter' || tab === 'tat' || tab === 'skin') render(); }
 function download(blob, name) { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 async function libraryBundleText() { return await (await fetch(new URL('../human-library.js', import.meta.url))).text(); }
 async function pageHtml() { const r = await fetch(location.href); return await r.text(); }
@@ -371,7 +373,7 @@ function tabFile() {
     el('label', { class: 'btn', style: 'cursor:pointer' }, ic('upload', 'Загрузить настройки'), el('input', { type: 'file', accept: '.json', style: 'display:none', onchange: async e => { const f = e.target.files[0]; if (!f) return; try { await c.fromJSON(JSON.parse(await f.text())); render(); } catch (er) { alert('Неверный файл'); } } }))));
   n.push(el('textarea', { id: 'codeBox', style: 'display:none;margin-top:8px', readonly: '' }));
   const cr = new Set(); lib.pack.list.forEach(i => i.parts.forEach(p => cr.add((p.author || '?') + ' — ' + (p.license || '').replace(/\(.*\)/, '').trim()))); 
-  n.push(el('h3', {}, 'Источники'), el('p', { class: 'note', html: 'Тело, лицо, риг, текстуры кожи: <b>MakeHuman / MPFB2</b> (CC0), пакет <b>humanforge</b> (MIT). Меши одежды, белья, бороды, ногтей, очков: MakeHuman community asset packs (CC0 и CC-BY: Punkduck, Elvaerwyn, Mindfront, MargaretToigo, Joepal, wolgade, culturalibre и др.). Анимации: <b>Ready Player Me animation library</b> (мокап). Иконки: <b>Lucide</b>. Физика: <b>cannon-es</b>.' }));
+  n.push(el('h3', {}, 'Источники'), el('p', { class: 'note', html: 'Тело и риг — <b>MakeHuman / MPFB2</b> (CC0), <b>humanforge</b> (MIT). Меши — MakeHuman community (<b>CC0 / CC-BY</b>). Анимации — <b>Ready Player Me</b>. Иконки — <b>Lucide</b>.' }));
   return n;
 }
 async function exportGLB(c) { const { GLTFExporter } = await IMP('three/addons/exporters/GLTFExporter.js'); const prev = c.mode; c.setAnimation('base'); c.blend = 1; for (let i = 0; i < 3; i++) c.update(.016); const buf = await new GLTFExporter().parseAsync(c.group, { binary: true, onlyVisible: true, maxTextureSize: 2048 }); c.setAnimation(prev); return new Blob([buf], { type: 'model/gltf-binary' }); }

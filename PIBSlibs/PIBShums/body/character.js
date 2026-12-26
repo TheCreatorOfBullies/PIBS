@@ -62,8 +62,13 @@ export class Character {
     let release = null;
     const mine = new Promise(r => { release = r; });
     Character._queue = prev.catch(() => {}).then(() => mine);
-    try { await prev; } catch (e) {}
-    try { await this._run(); } finally { this._queued = false; release(); }
+    // Watchdog: a rebuild must NEVER wedge the shared queue. If the previous run
+    // or our own _run stalls (hung setConfig, stalled clip/texture decode, lost
+    // context), release after 20s and let the next character proceed; the stuck
+    // run keeps going in the background and its finally still cleans up.
+    const qTimeout = ms => new Promise(r => { const t = setTimeout(r, ms); if (t && t.unref) t.unref(); });
+    try { await Promise.race([prev.catch(() => {}), qTimeout(20000)]); } catch (e) {}
+    try { await Promise.race([this._run(), qTimeout(20000)]); } finally { this._queued = false; release(); }
   }
   async _run() {
     this._busy = true; this.onBusy && this.onBusy(true);

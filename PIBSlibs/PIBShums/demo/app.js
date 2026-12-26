@@ -113,9 +113,10 @@ vb.append(el('div', { class: 'sep' }));
 for (const [t, i, l] of [['orbit', 'mouse-pointer-2', 'Камера'], ['hit', 'hand-metal', 'Бить'], ['touch', 'hand', 'Трогать']]) vb.append(el('button', { 'data-tool': t, onclick: () => setTool(t) }, ic(i, l)));
 function shot() { renderer.render(scene, camera); const a = el('a', { href: renderer.domElement.toDataURL('image/png'), download: 'character.png' }); a.click(); }
 function layout() {
-  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; const mobile = w <= 820;
-  if (mobile) { const ph = $('#panel').getBoundingClientRect().height; camera.setViewOffset(w, h, 0, ph * 0.5, w, h); camera.fov = 36; } else { camera.setViewOffset(w, h, -195, 0, w, h); camera.fov = 30; }
-  camera.updateProjectionMatrix();
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; const mobile = w <= 820, rail = $('#panel').classList.contains('rail');
+  if (mobile) { if (rail) { camera.setViewOffset(w, h, 0, 0, w, h); camera.fov = 36; } else { const ph = $('#panel').getBoundingClientRect().height; camera.setViewOffset(w, h, 0, ph * 0.5, w, h); camera.fov = 36; } }
+  else { camera.setViewOffset(w, h, rail ? 0 : -195, 0, w, h); camera.fov = 30; }
+  camera.updateProjectionMatrix(); requestAnimationFrame(() => { placeTabInd(false); placeInds(); });
 }
 addEventListener('resize', layout); layout(); setTimeout(layout, 300); $('#collapse').onclick = () => { $('#panel').classList.toggle('min'); setTimeout(layout, 280); };
 focus('full'); tween.t = 1;
@@ -191,7 +192,25 @@ function presetCard(kind, group, p, frame, on, pick) {
 const TONE_HEX = { porcelain: '#f4dccf', fair: '#efc9b0', light: '#e5b999', beige: '#e0b48c', warm: '#d6a679', olive: '#c2956a', tan: '#b07f55', caramel: '#9b6a46', chestnut: '#855a3b', mocha: '#6d4a31', brown: '#5b3c28', deep: '#47301f', ebony: '#35231a' };
 const tabs = [['chars', 'users', 'Модель'], ['body', 'person-standing', 'Тело'], ['face', 'smile', 'Лицо'], ['skin', 'droplets', 'Кожа'], ['hair', 'scissors', 'Волосы'], ['cloth', 'shirt', 'Одежда'], ['acc', 'gem', 'Пирсинг'], ['tat', 'pen-tool', 'Тату'], ['anim', 'activity', 'Анимации'], ['inter', 'heart-handshake', 'Взаимодействие'], ['file', 'save', 'Файл']];
 let tab = 'chars'; const body = $('#body'), tabsEl = $('#tabs');
-for (const [k, i, l] of tabs) tabsEl.append(el('button', { 'data-t': k, onclick: () => { tab = k; render(); body.scrollTop = 0; body.classList.remove('anim'); void body.offsetWidth; body.classList.add('anim'); } }, ic(i), l));
+for (const [k, i, l] of tabs) tabsEl.append(el('button', { 'data-t': k, onclick: ev => { placeTabInd(true, ev.currentTarget); tab = k; render(); body.scrollTop = 0; body.classList.remove('anim'); void body.offsetWidth; body.classList.add('anim'); } }, ic(i), l));
+requestAnimationFrame(() => placeTabInd(false));
+const panel = $('#panel');
+function setRail(on) { panel.classList.toggle('rail', on); layout(); }
+$('#railBtn').onclick = () => setRail(true);
+let brandX = null; const brandEl = $('#brand');
+brandEl.addEventListener('pointerdown', e => { if (!e.target.closest('button')) brandX = e.clientX; });
+brandEl.addEventListener('pointerup', e => { if (brandX !== null && e.clientX - brandX > 60) setRail(true); brandX = null; });
+const railnav = $('#railnav');
+const railCur = el('button', { class: 'railcur', onclick: () => setRail(false) });
+railnav.append(railCur, el('div', { class: 'railsep' }));
+for (const [k, i, l] of tabs) railnav.append(el('button', { class: 'railbtn', 'data-t': k, title: l, onclick: () => { tab = k; render(); body.scrollTop = 0; body.classList.remove('anim'); void body.offsetWidth; body.classList.add('anim'); setRail(false); placeTabInd(false); } }, ic(i)));
+const railTheme = el('button', { class: 'railbtn', onclick: () => toggleTheme() });
+railnav.append(el('div', { class: 'railsp' }), railTheme);
+function syncRail() { const cur = tabs.find(t => t[0] === tab); if (cur) railCur.replaceChildren(ic(cur[1])); railnav.querySelectorAll('.railbtn[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab)); }
+function toggleTheme() { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? '' : 'dark'; try { localStorage.setItem('hv-theme', document.documentElement.dataset.theme); } catch (e) {} syncThemeIcons(); }
+function syncThemeIcons() { const icn = document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'; $('#themeBtn').replaceChildren(ic(icn)); railTheme.replaceChildren(ic(icn)); icons(); }
+$('#themeBtn').onclick = toggleTheme;
+syncThemeIcons();
 const S = () => C().state; let _cAt = 0, _cTimer = null; const commit = () => { const now = performance.now(); if (now - _cAt >= 100) { _cAt = now; C().commit(); } else { clearTimeout(_cTimer); _cTimer = setTimeout(() => { _cAt = performance.now(); C().commit(); }, 110); } };
 function slider(label, get, set, min = 0, max = 1, step = 0.01, fmt) {
   const out = el('output'), inp = el('input', { type: 'range', min, max, step }); const show = v => { out.textContent = fmt ? fmt(v) : (+v).toFixed(2); };
@@ -200,7 +219,10 @@ function slider(label, get, set, min = 0, max = 1, step = 0.01, fmt) {
 }
 const dsl = (id, label, min = -1, max = 1) => { const d = lib.catalog.details.find(x => x.id === id); return slider(label || RU[id] || (d && d.label) || id, () => S().detail[id] || 0, v => { S().detail[id] = v; commit(); }, min, max); };
 const swatches = (list, isOn, pick) => { const w = el('div', { class: 'sws' }); list.forEach(([id, col, title]) => w.append(el('button', { title: title || id, style: `background:${col}`, class: isOn(id) ? 'on' : '', onclick: () => { pick(id); render(); } }))); return w; };
-const seg = (opts, isOn, pick) => el('div', { class: 'seg' }, opts.map(([id, l]) => el('button', { class: 'btn' + (isOn(id) ? ' on' : ''), onclick: () => { pick(id); render(); } }, l)));
+function slideBtn(c, btn) { c.querySelectorAll('.on').forEach(b => b.classList.remove('on')); btn.classList.add('on'); let ind = c.querySelector(':scope > .seg-ind'); if (!ind) { ind = el('span', { class: 'seg-ind' }); c.prepend(ind); } ind.style.left = btn.offsetLeft + 'px'; ind.style.top = btn.offsetTop + 'px'; ind.style.width = btn.offsetWidth + 'px'; ind.style.height = btn.offsetHeight + 'px'; }
+function placeInds() { document.querySelectorAll('#body .seg, #body .segslide').forEach(c => { const btn = c.querySelector('button.on'); if (!btn) return; let ind = c.querySelector(':scope > .seg-ind'); if (!ind) { ind = el('span', { class: 'seg-ind noanim' }); c.prepend(ind); requestAnimationFrame(() => requestAnimationFrame(() => ind.classList.remove('noanim'))); } ind.style.left = btn.offsetLeft + 'px'; ind.style.top = btn.offsetTop + 'px'; ind.style.width = btn.offsetWidth + 'px'; ind.style.height = btn.offsetHeight + 'px'; }); }
+function placeTabInd(anim = true, btn) { const ind = $('#tabInd'); if (!ind) return; btn = btn || tabsEl.querySelector('button.on'); if (!btn) return; if (!anim) ind.classList.add('noanim'); ind.style.left = btn.offsetLeft + 'px'; ind.style.top = btn.offsetTop + 'px'; ind.style.width = btn.offsetWidth + 'px'; ind.style.height = btn.offsetHeight + 'px'; if (!anim) requestAnimationFrame(() => requestAnimationFrame(() => ind.classList.remove('noanim'))); }
+const seg = (opts, isOn, pick) => { const c = el('div', { class: 'seg' }); opts.forEach(([id, l]) => c.append(el('button', { class: 'btn' + (isOn(id) ? ' on' : ''), onclick: ev => { slideBtn(c, ev.currentTarget); pick(id); } }, l))); return c; };
 const accState = new Map();
 const det = (title, open, ...kids) => {
   const key = tab + '|' + title, isOpen = accState.has(key) ? accState.get(key) : !!open;
@@ -225,12 +247,12 @@ const scaleRow = (label, key, min, max) => slider(label, () => S().limbs[key], v
 function tabChars() {
   const c = C(), s = c.state, n = [];
   n.push(el('h3', {}, ic('users', 'Персонажи')));
-  n.push(el('div', { class: 'seg' }, chars.map((x, i) => el('button', { class: 'btn' + (i === cur ? ' on' : ''), onclick: () => { cur = i; render(); focus('full'); } }, ic(x.state.sex === 'f' ? 'venus' : 'mars', 'NPC ' + (i + 1))))));
+  n.push(el('div', { class: 'seg' }, chars.map((x, i) => el('button', { class: 'btn' + (i === cur ? ' on' : ''), onclick: ev => { slideBtn(ev.currentTarget.parentElement, ev.currentTarget); setTimeout(() => { cur = i; render(); focus('full'); }, 170); } }, ic(x.state.sex === 'f' ? 'venus' : 'mars', 'NPC ' + (i + 1))))));
   if (chars.length < 2) n.push(el('button', { class: 'btn', style: 'width:100%', onclick: async () => { await addChar(s.sex === 'm' ? 'f' : 'm', 'european', 'slim'); cur = 1; render(); focus('full'); } }, ic('user-plus', 'Добавить второго NPC')));
   else n.push(el('button', { class: 'btn', style: 'width:100%', onclick: () => removeChar() }, ic('user-minus', 'Убрать NPC ' + (cur + 1))));
   n.push(el('h3', {}, 'Пол')); n.push(seg([['m', 'Мужчина'], ['f', 'Женщина']], id => s.sex === id, id => load(id, s.race, s.build)));
   n.push(el('h3', {}, 'Происхождение'));
-  const rg = el('div', { class: 'grid g3' }); for (const k of Object.keys(HL.RACES)) rg.append(el('button', { class: 'btn' + (s.race === k ? ' on' : ''), style: 'flex-direction:column;padding:8px 4px', onclick: () => load(s.sex, k, s.build) }, el('span', { class: 'chip', style: `background:${TONE_HEX[HL.RACES[k].tone]};width:22px;height:22px;padding:0;border-radius:50%` }), HL.RACES[k].label.replace('-американская', '')));
+  const rg = el('div', { class: 'grid g3 segslide' }); for (const k of Object.keys(HL.RACES)) rg.append(el('button', { class: 'btn' + (s.race === k ? ' on' : ''), style: 'flex-direction:column;padding:8px 4px', onclick: ev => { slideBtn(rg, ev.currentTarget); load(s.sex, k, s.build); } }, el('span', { class: 'chip', style: `background:${TONE_HEX[HL.RACES[k].tone]};width:22px;height:22px;padding:0;border-radius:50%` }), HL.RACES[k].label.replace('-американская', '')));
   n.push(rg);
   n.push(el('h3', {}, 'Комплекция')); n.push(seg(Object.entries(HL.BUILDS).map(([k, v]) => [k, v.label]), id => s.build === id, id => load(s.sex, s.race, id)));
   n.push(el('div', { class: 'grid g2', style: 'margin-top:10px' }, el('button', { class: 'btn', onclick: () => { const rs = Object.keys(HL.RACES), bs = Object.keys(HL.BUILDS); load(Math.random() < .5 ? 'm' : 'f', rs[Math.random() * rs.length | 0], bs[Math.random() * bs.length | 0]); } }, ic('dices', 'Случайный')), el('button', { class: 'btn', onclick: () => focus('full') }, ic('scan', 'Целиком'))));
@@ -380,7 +402,7 @@ async function exportGLB(c) { const { GLTFExporter } = await IMP('three/addons/e
 function render() {
   [...tabsEl.children].forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   const fn = { chars: tabChars, body: tabBody, face: tabFace, skin: tabSkin, hair: tabHair, cloth: tabCloth, acc: tabAcc, tat: tabTat, anim: tabAnim, inter: tabInter, file: tabFile }[tab];
-  const sc = body.scrollTop; body.replaceChildren(...fn()); body.scrollTop = sc; icons();
+  const sc = body.scrollTop; body.replaceChildren(...fn()); body.scrollTop = sc; icons(); placeInds(); syncRail();
 }
 render(); icons();
 

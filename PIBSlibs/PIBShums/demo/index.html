@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('hv-theme')||'';}catch(e){}</script>
 <title>HumanVault — редактор реалистичных персонажей</title>
 <meta name="theme-color" content="#f3e9df">
 <script type="importmap">
@@ -19,9 +20,10 @@
 <div id="stageWrap"><canvas id="stage"></canvas></div>
 <aside id="panel" class="glass">
   <button id="collapse" aria-label="Свернуть"></button>
-  <div id="brand"><div class="logo"><i data-lucide="user-round"></i></div><div><h1>HumanVault</h1><div style="font-size:9.5px;opacity:.55">26.12 · PR #14</div></div><div id="status"><i></i><span>готов</span></div></div>
-  <nav id="tabs"></nav>
+  <div id="brand"><div class="logo"><i data-lucide="user-round"></i></div><div><h1>HumanVault</h1><div style="font-size:9.5px;opacity:.55">26.12 · PR #15</div></div><div id="status"><i></i><span>готов</span></div><button id="themeBtn" class="gic" aria-label="Сменить тему"><i data-lucide="moon"></i></button><button id="railBtn" class="gic" aria-label="Свернуть к краю"><i data-lucide="panel-right-close"></i></button></div>
+  <nav id="tabs"><span id="tabInd"></span></nav>
   <div id="body"></div>
+  <div id="railnav"></div>
 </aside>
 <div id="viewBar"></div>
 <div id="hint"></div>

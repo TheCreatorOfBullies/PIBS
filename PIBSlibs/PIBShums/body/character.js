@@ -89,8 +89,8 @@ export class Character {
     this.bones.forEach((b, i) => { b.quaternion.copy(this.restQ[i]); b.position.copy(this.restP[i]); });
     this._applyLimbScales(); this._measureRest();
   }
-  bonePos(key, out = new V3()) { const i = this.idx[key]; if (i === undefined) return out.set(0, this.height * 0.5, 0); return this.bones[i].getWorldPosition(out); }
-  headCenter(out = new V3()) { const i = this.idx.Head; this.bones[i].getWorldPosition(out); return out.add(this.t4.set(0, 1, 0).applyQuaternion(this.A[i]).multiplyScalar(0.095 * this.s).applyQuaternion(this.group.quaternion)); }
+  bonePos(key, out = new V3()) { if (!this.idx) return out.set(0, this.height * 0.5, 0); const i = this.idx[key]; if (i === undefined) return out.set(0, this.height * 0.5, 0); return this.bones[i].getWorldPosition(out); }
+  headCenter(out = new V3()) { if (!this.idx) return out.set(0, this.height * 0.82, 0); const i = this.idx.Head; this.bones[i].getWorldPosition(out); return out.add(this.t4.set(0, 1, 0).applyQuaternion(this.A[i]).multiplyScalar(0.095 * this.s).applyQuaternion(this.group.quaternion)); }
   toLocalPt(v) { return this.group.worldToLocal(v); }
   toWorldDir(v) { return v.applyQuaternion(this.group.quaternion); }
   toLocalDir(v) { return v.applyQuaternion(this._gqi.copy(this.group.quaternion).invert()); }
@@ -604,7 +604,7 @@ export class Character {
     const have = list.length || tats.length || moles.length || upos.length;
     if (!have) { this.UB.uOver.value = this.sweatTex = this.overTex = this._empty || (this._empty = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })()); this.UB.uSweat.value = this.UB.uOver.value; this.paintDirty = false; this._bakeErr = null; return; }
     const B = Character._bake || (Character._bake = Character._initBake());
-    const size = Character.bakeSize || 2048;
+    const size = this.bakeSize || Character.bakeSize || 2048;
     if (!this.rtC) { const o = { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false, colorSpace: THREE.NoColorSpace }; this.rtC = new THREE.WebGLRenderTarget(size, size, o); this.rtS = new THREE.WebGLRenderTarget(size >> 1, size >> 1, { ...o }); this.rtC.texture.anisotropy = 8; }
     const bg = this.avatar.body.geometry;
     if (B.mesh.geometry !== bg) { B.mesh.geometry = bg; B.mesh.updateMorphTargets(); }

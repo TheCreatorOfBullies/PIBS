@@ -111,6 +111,7 @@ function tweenTo(target, dist, az, elv) {
 }
 function focus(kind) { document.querySelectorAll('#viewBar button[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === kind));
   const c = C(), s = c.s, h = c.height, P = k => c.bonePos(k), mid = (a, b) => P(a).add(P(b)).multiplyScalar(.5), gp = c.group.position;
+  if (!c.ready) { const ch = c; let tries = 0; const retry = () => { if (chars[cur] !== ch) return; if (ch.ready) focus(kind); else if (tries++ < 48) setTimeout(retry, 250); }; setTimeout(retry, 250); return; }
   const base = chars.length > 1 ? 1.5 : 1;
   switch (kind) {
     case 'full': tweenTo(new V3(chars.length > 1 ? 0 : gp.x, h * .52, 0), h * 2.45 * base, 0, 5); break;
@@ -185,7 +186,7 @@ function thumbEl(item, on, pick, sex) {
 let pv = null; const pvScene = new THREE.Scene(); matchLights(pvScene);
 const pvRT = new THREE.WebGLRenderTarget(200, 200, { samples: 4 }); const pvCache = new Map(), pvQ = []; let pvBusy = false;
 async function pvRender(sig, st, frame) {
-  if (!pv) { pv = new Character(lib); pv._lite = true; pv.group.position.set(0, 0, 0); pvScene.add(pv.group); pv.setAnimation('base'); }
+  if (!pv) { pv = new Character(lib); pv._lite = true; pv.bakeSize = 512; pv.group.position.set(0, 0, 0); pvScene.add(pv.group); pv.setAnimation('base'); }
   await pv.loadState(st); pv.setAnimation('base', { force: true }); for (let i = 0; i < 3; i++) pv.update(.016);
   const c = pv, s = c.s, P = k => c.bonePos(k); let tg, dist, el_ = 0;
   if (frame === 'face') { tg = c.headCenter().add(new V3(0, .0, 0)); dist = .55 * s; } else if (frame === 'navel') { tg = c.group.localToWorld(c.LMK.navel.clone()); dist = .42 * s; } else if (frame === 'chest') { tg = P('Spine2'); dist = .75 * s; } else if (frame === 'torso') { tg = P('Spine1'); dist = 1.0 * s; }
@@ -255,7 +256,7 @@ function tabChars() {
   const c = C(), s = c.state, n = [];
   n.push(el('h3', {}, ic('users', 'Персонажи')));
   n.push(el('div', { class: 'seg' }, chars.map((x, i) => el('button', { class: 'btn' + (i === cur ? ' on' : ''), onclick: ev => { slideBtn(ev.currentTarget.parentElement, ev.currentTarget); setTimeout(() => { cur = i; render(); focus('full'); }, 170); } }, ic(x.state.sex === 'f' ? 'venus' : 'mars', 'NPC ' + (i + 1))))));
-  if (chars.length < 2) n.push(el('button', { class: 'btn', style: 'width:100%', onclick: () => { addChar(s.sex === 'm' ? 'f' : 'm', 'european', 'slim'); if (chars.length > 1) { cur = chars.length - 1; render(); focus('full'); } } }, ic('user-plus', 'Добавить второго NPC')));
+  if (chars.length < 2) n.push(el('button', { class: 'btn', style: 'width:100%', onclick: async () => { const ch = await addChar(s.sex === 'm' ? 'f' : 'm', 'european', 'slim'); if (ch && chars.includes(ch)) { cur = chars.indexOf(ch); render(); focus('full'); } } }, ic('user-plus', 'Добавить второго NPC')));
   else n.push(el('button', { class: 'btn', style: 'width:100%', onclick: () => removeChar() }, ic('user-minus', 'Убрать NPC ' + (cur + 1))));
   n.push(el('h3', {}, 'Пол')); n.push(seg([['m', 'Мужчина'], ['f', 'Женщина']], id => s.sex === id, id => load(id, s.race, s.build)));
   n.push(el('h3', {}, 'Происхождение'));
@@ -380,7 +381,7 @@ function tabAnim() {
  
 function tabInter() {
   const n = [];
-  if (chars.length < 2) { n.push(el('button', { class: 'btn pri', style: 'width:100%', onclick: () => { addChar(S().sex === 'm' ? 'f' : 'm', 'european', 'slim'); if (chars.length > 1) { cur = chars.length - 1; render(); focus('full'); } } }, ic('user-plus', 'Добавить второго NPC'))); return n; }
+  if (chars.length < 2) { n.push(el('button', { class: 'btn pri', style: 'width:100%', onclick: async () => { const ch = await addChar(S().sex === 'm' ? 'f' : 'm', 'european', 'slim'); if (ch && chars.includes(ch)) { cur = chars.indexOf(ch); render(); focus('full'); } } }, ic('user-plus', 'Добавить второго NPC'))); return n; }
   n.push(slider('Отношения', () => social.rel, v => { social.rel = v; }, -1, 1, .01, v => v < -.3 ? 'враги' : v > .3 ? 'любовь' : 'нейтр.'));
   const g = el('div', { class: 'grid g2', style: 'margin-top:8px' }); ACTS.forEach(([id, l, i]) => g.append(el('button', { class: 'btn' + (social.mode === id ? ' on' : ''), onclick: () => { startSocial(id); render(); } }, ic(i, l)))); n.push(g);
   n.push(el('div', { class: 'grid g2', style: 'margin-top:8px' }, el('button', { class: 'btn' + (social.auto ? ' on' : ''), onclick: () => { social.auto = !social.auto; if (social.auto) social.timer = 0; render(); } }, ic('brain', 'Авто')), el('button', { class: 'btn', onclick: () => { stopSocial(); render(); } }, ic('square', 'Стоп'))));
@@ -496,14 +497,14 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape') setTool('orbit
 
  
 const clock = new THREE.Clock(); let frameId = 0;
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop(() => { try {
   const dt = Math.min(clock.getDelta(), .05); Character.frameId = ++frameId;
   try { stepSocial(dt); } catch (e) { if (!window.__e1) { window.__e1 = 1; console.error('social', e); } }
   for (const c of chars) { try { c.update(dt); } catch (err) { if (!window.__errShown) { window.__errShown = 1; console.error('update error', err); } } }
   const be = C()._bakeErr; if (be && statusEl.lastElementChild.textContent !== be) statusEl.lastElementChild.textContent = be; else if (!be && statusEl.lastElementChild.textContent.startsWith('краска:')) statusEl.lastElementChild.textContent = 'готов';
-  const c0 = C(), sp = c0.clip && c0.mode === 'clip' ? c0.clip.speed * (c0.rpos ? c0.rpos[c0.idx.Hips].y / .98 : 1) : 0; gridTex.offset.y -= (sp * c0.speed * dt) / 2.4 * c0.F;
+  const c0 = C(), sp = c0.clip && c0.mode === 'clip' && c0.rpos && c0.idx ? c0.clip.speed * (c0.rpos[c0.idx.Hips] ? c0.rpos[c0.idx.Hips].y / .98 : 1) : 0; gridTex.offset.y -= (sp * c0.speed * dt) / 2.4 * c0.F;
   if (tween) { tween.t = Math.min(1, tween.t + dt / 0.85); const k = tween.t < .5 ? 4 * tween.t ** 3 : 1 - ((-2 * tween.t + 2) ** 3) / 2; controls.target.lerpVectors(tween.t0, tween.t1, k); const sp0 = tween.sp0, sp1 = tween.sp1; const sph = new THREE.Spherical(THREE.MathUtils.lerp(sp0.radius, sp1.radius, k), THREE.MathUtils.lerp(sp0.phi, sp1.phi, k), sp0.theta + tween.dth * k); camera.position.copy(controls.target).add(new V3().setFromSpherical(sph)); if (tween.t >= 1) tween = null; }
-  controls.update(); renderer.render(scene, camera);
+  controls.update(); renderer.render(scene, camera); } catch (e) { if (!window.__loopErr) { window.__loopErr = 1; console.error('loop', e); } }
 });
 bootLogo.finish();
 window.__hv = { chars, lib, scene, camera, controls, HL, social, startSocial, render, C };

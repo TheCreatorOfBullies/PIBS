@@ -1,6 +1,6 @@
 import { ASSET_BASES, loadEngine, pickBase } from '../engine/runtime.js';
 import { installMorphs } from '../morphs/morphs.js';
-import { loadPack, packB64FromUrl } from '../pack/pack.js';
+import { loadPack, loadPackBytes, packBytesFromUrl } from '../pack/pack.js';
 import { makeState } from '../state/state.js';
 import { Character } from '../body/character.js';
 
@@ -15,7 +15,15 @@ export class HumanLibrary {
     installMorphs(engine, pkg);
     let pack = { items: new Map(), list: [] };
     let packB64 = opts.packB64 || null;
-    if (!packB64 && opts.packUrl) { try { packB64 = await packB64FromUrl(opts.packUrl); } catch (e) { console.error('pack fetch', e); } }
+    if (!packB64 && opts.packUrl) {
+      const urls = [opts.packUrl, opts.packUrl.endsWith('.gz') ? opts.packUrl.slice(0, -3) : opts.packUrl + '.gz'];
+      let lastErr = null;
+      for (const u of urls) {
+        try { pack = await loadPackBytes(await packBytesFromUrl(u)); lastErr = null; break; }
+        catch (e) { console.error('pack', u, e); lastErr = e; }
+      }
+      if (!pack.list.length) st('Пак мешей не загрузился (' + (lastErr && lastErr.message || lastErr) + ') — одежды и бород из пака не будет');
+    }
     if (packB64) { st('Распаковка пака мешей (одежда, бельё, борода…)'); try { pack = await loadPack(packB64); } catch (e) { console.error('pack', e); } }
     return new HumanLibrary(engine, pkg, base, opts, pack);
   }

@@ -198,26 +198,44 @@ function installMorphs(engine, pkg) {
   return pkg;
 }
 
-async function loadPack(b64) {
-  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  const ds = new DecompressionStream('gzip');
-  const buf = await new Response(new Blob([bin]).stream().pipeThrough(ds)).arrayBuffer();
-  const dv = new DataView(buf), hl = dv.getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+async function loadPackBytes(buf) {
+  let raw = new Uint8Array(buf);
+  if (raw[0] === 0x1f && raw[1] === 0x8b) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('gzip pack unsupported in this browser');
+    const ds = new DecompressionStream('gzip');
+    raw = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer());
+  }
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const hl = dv.getUint32(0, true);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(raw.buffer, raw.byteOffset + 4, hl)));
   const base = 4 + hl + ((4 - ((4 + hl) % 4)) % 4);
   const items = new Map();
   for (const it of header.items) {
     for (const p of it.parts) {
-      p._refs = new Uint16Array(buf, base + p.refs, p.n * 3); p._w8 = new Int16Array(buf, base + p.w8, p.n * 2); p._offs = new Int16Array(buf, base + p.offs, p.n * 3);
-      p._uv = new Uint16Array(buf, base + p.uv, p.n * 2); p._idx = new Uint16Array(buf, base + p.idx, p.m);
+      p._refs = new Uint16Array(raw.buffer, raw.byteOffset + base + p.refs, p.n * 3);
+      p._w8 = new Int16Array(raw.buffer, raw.byteOffset + base + p.w8, p.n * 2);
+      p._offs = new Int16Array(raw.buffer, raw.byteOffset + base + p.offs, p.n * 3);
+      p._uv = new Uint16Array(raw.buffer, raw.byteOffset + base + p.uv, p.n * 2);
+      p._idx = new Uint16Array(raw.buffer, raw.byteOffset + base + p.idx, p.m);
     }
     items.set(it.id, it);
   }
   return { items, list: header.items };
 }
 
+async function loadPack(b64) {
+  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  return loadPackBytes(bin.buffer);
+}
+
+async function packBytesFromUrl(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('pack ' + res.status + ' ' + url);
+  return res.arrayBuffer();
+}
+
 async function packB64FromUrl(url) {
-  const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const bytes = new Uint8Array(await packBytesFromUrl(url));
   let bin = '';
   const chunk = 16384;
   for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
@@ -411,13 +429,22 @@ class Character {
     const prev = Character._queue || Promise.resolve();
     let release = null;
     const mine = new Promise(r => { release = r; });
-    Character._queue = prev.then(() => mine);
-    await prev;
+    Character._queue = prev.catch(() => {}).then(() => mine);
+    try { await prev; } catch (e) {}
     try { await this._run(); } finally { this._queued = false; release(); }
   }
   async _run() {
     this._busy = true; this.onBusy && this.onBusy(true);
-    try { while (this._dirty) { this._dirty = false; await this.avatar.setConfig(this._patch()); if (this._syncWear()) this.avatar.reshape(); this.paintDirty = true; this.onChange && this.onChange(); } }
+    try {
+      while (this._dirty) {
+        this._dirty = false;
+        try {
+          await Promise.race([this.avatar.setConfig(this._patch()), new Promise((_, rej) => setTimeout(() => rej(new Error('setConfig timeout')), 30000))]);
+          if (this._syncWear()) this.avatar.reshape();
+          this.paintDirty = true; this.onChange && this.onChange();
+        } catch (e) { console.warn('rebuild', e); break; }
+      }
+    }
     finally { this._busy = false; this.onBusy && this.onBusy(false); }
   }
   setLimbs(p) {
@@ -1354,7 +1381,15 @@ class HumanLibrary {
     installMorphs(engine, pkg);
     let pack = { items: new Map(), list: [] };
     let packB64 = opts.packB64 || null;
-    if (!packB64 && opts.packUrl) { try { packB64 = await packB64FromUrl(opts.packUrl); } catch (e) { console.error('pack fetch', e); } }
+    if (!packB64 && opts.packUrl) {
+      const urls = [opts.packUrl, opts.packUrl.endsWith('.gz') ? opts.packUrl.slice(0, -3) : opts.packUrl + '.gz'];
+      let lastErr = null;
+      for (const u of urls) {
+        try { pack = await loadPackBytes(await packBytesFromUrl(u)); lastErr = null; break; }
+        catch (e) { console.error('pack', u, e); lastErr = e; }
+      }
+      if (!pack.list.length) st('Пак мешей не загрузился (' + (lastErr && lastErr.message || lastErr) + ') — одежды и бород из пака не будет');
+    }
     if (packB64) { st('Распаковка пака мешей (одежда, бельё, борода…)'); try { pack = await loadPack(packB64); } catch (e) { console.error('pack', e); } }
     return new HumanLibrary(engine, pkg, base, opts, pack);
   }

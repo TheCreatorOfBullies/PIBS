@@ -5,6 +5,7 @@
   "type": "module",
   "main": "PIBShums.js",
   "exports": {
-    ".": "./PIBShums.js"
+    ".": "./PIBShums.js",
+    "./human-library.js": "./human-library.js"
   }
 }

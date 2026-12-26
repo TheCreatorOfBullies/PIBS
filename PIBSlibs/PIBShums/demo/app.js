@@ -88,7 +88,7 @@ async function addChar(sex = 'm', race = 'european', build = 'slim') {
   } catch (e) { console.warn('addChar', e); return chars[chars.length - 1]; }
   finally { _spawning = false; }
 }
-function layoutChars() { chars.forEach((c, i) => { const x = chars.length === 1 ? 0 : (i === 0 ? -.55 : .55); if (!social.mode) { c.group.position.x = x; c.group.position.z = 0; c.group.quaternion.identity(); } }); }
+function layoutChars() { chars.forEach((c, i) => { const x = chars.length === 1 ? 0 : (i === 0 ? -.55 : .55); if (!social.mode) { c.group.position.x = x; c.group.position.z = 0; c.group.quaternion.identity(); c.spawnPos = c.group.position.clone(); c.spawnYaw = 0; } }); }
 const sexOf = ch => (ch.state.gender < .5 ? 'f' : 'm');
 const defaultIdle = ch => (sexOf(ch) === 'f' ? 'F_Standing_Idle_001' : 'M_Standing_Idle_001');
 async function playByName(ch, name, opts = {}) {
@@ -214,7 +214,7 @@ function presetCard(kind, group, p, frame, on, pick) {
 function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
-  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['ONE STEP', 'CLOSER'], pose: 'M_Standing_Idle_001', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; st.eyes = 'brown'; magHair(st, 'm'); },
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['ONE STEP', 'CLOSER'], pose: 'M_Standing_Idle_001', yaw: 0, c1: '#2e6b3a', c2: '#14291a', cl: '#9fd0a8', sex: 'm', dress: st => { st.wear.uw = null; st.wear.top = 'tp_bomber'; st.wear.bottom = 'bt_jeans'; st.wear.hat2 = 'ht_cap'; st.wear.shoes2 = 'sh_cloth'; st.clothes.outfit = null; st.hair = null; st.wear.hair2 = null; st.eyes = 'brown'; },
     added: [
       'Редактор персонажей: тело, лицо, кожа, волосы, одежда.',
       'Родинки и татуировки на теле персонажа.',
@@ -254,9 +254,9 @@ function coverThumb(issue) {
           pv.setAnimation('clip', { clip, force: true });
           for (let i = 0; i < 60; i++) pv.update(.016);
         } catch (e) { pv.setAnimation('idle', { force: true }); for (let i = 0; i < 10; i++) pv.update(.016); }
-        const tg = pv.bonePos('Hips').setY(pv.height * 0.738);
+        const tg = pv.bonePos('Hips').setY(pv.height * 0.705);
         const cam = new THREE.PerspectiveCamera(26, 648 / 912, .01, 20);
-        cam.position.set(tg.x, tg.y, tg.z + pv.height * 1.50 * pv.F); cam.lookAt(tg);
+        cam.position.set(tg.x, tg.y, tg.z + pv.height * 1.42 * pv.F); cam.lookAt(tg);
         try { pvScene.environment = scene.environment; pvScene.environmentIntensity = .55; } catch (e) {}
         const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha();
         renderer.setRenderTarget(coverRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
@@ -458,11 +458,12 @@ function setMoles(n) { const c = C(), L = c.state.moleList || (c.state.moleList 
 function hairRow(list, cur_, pick) { const g = el('div', { class: 'grid g3' }); list.forEach(h => g.append(el('button', { class: 'card thumb' + (cur_ === h.id ? ' on' : ''), onclick: () => pick(h.id) }, h.preview ? el('img', { src: h.preview, loading: 'lazy', alt: h.label }) : el('div', { class: 'ph' }, '·'), el('div', {}, h.label)))); return g; }
 function tabHair() {
   const s = S(), n = [], cat = lib.catalog;
-  n.push(el('div', { class: 'grid g2' }, el('button', { class: 'btn' + (!s.hair ? ' on' : ''), onclick: () => { s.hair = null; commit(); render(); } }, ic('circle', 'Лысый')), el('button', { class: 'btn', onclick: () => focus('face') }, ic('scan-face', 'Голова'))));
+  n.push(el('div', { class: 'grid g2' }, el('button', { class: 'btn' + (!s.hair && !s.wear.hair2 ? ' on' : ''), onclick: () => { s.hair = null; s.wear.hair2 = null; commit(); render(); } }, ic('circle', 'Лысый')), el('button', { class: 'btn', onclick: () => focus('face') }, ic('scan-face', 'Голова'))));
   n.push(el('h3', {}, 'Цвет волос'), swatches(cat.hairColors.map(c => [c.color, c.color, c.label]), c => s.hairColor === c, c => { s.hairColor = c; s.eyebrowColor = c; s.skin.hairTone = c; commit(); }));
   n.push(el('div', { class: 'row' }, el('label', {}, 'Свой цвет'), el('input', { type: 'color', value: s.hairColor, style: 'flex:1;height:28px;background:none;border:0', oninput: e => { s.hairColor = e.target.value; commit(); } })));
-  const sec = (t, f) => { const l = cat.hair.filter(h => f(h.fit)); if (l.length) { n.push(el('h3', {}, t + ' · ' + l.length)); n.push(hairRow(l, s.hair, id => { s.hair = id; s.clothes.headwear = null; commit(); render(); })); } };
-  const fem = s.gender < .5; sec(fem ? 'Женские' : 'Мужские', f => f === (fem ? 'female' : 'male')); sec('Общие', f => f === 'unisex'); sec(fem ? 'Мужские' : 'Женские', f => f === (fem ? 'male' : 'female'));
+  const fem = s.gender < .5;
+  const sec = (t, f, open, sx2) => { const l = cat.hair.filter(h => f(h.fit)); const pk = sx2 ? lib.items('hair', 'any').filter(i => i.sex === sx2 || i.sex === 'u') : []; if (!l.length && !pk.length) return; const kids = []; if (l.length) kids.push(hairRow(l, s.wear.hair2 ? '' : s.hair, id => { s.hair = id; s.wear.hair2 = null; s.clothes.headwear = null; commit(); render(); })); if (pk.length) { const g = el('div', { class: 'grid g3' }); pk.forEach(i => g.append(thumbEl(i, s.wear.hair2 === i.id, () => { s.wear.hair2 = i.id; s.hair = null; s.clothes.headwear = null; commit(); render(); }, i.sex === 'u' ? sx2 : i.sex))); kids.push(g); } n.push(det(t + ' · ' + (l.length + pk.length), open, ...kids)); };
+  sec(fem ? 'Женские' : 'Мужские', f => f === (fem ? 'female' : 'male'), true, fem ? 'f' : 'm'); sec('Общие', f => f === 'unisex', true, null); sec(fem ? 'Мужские' : 'Женские', f => f === (fem ? 'male' : 'female'), false, fem ? 'm' : 'f');
   const bi = lib.items('beard', 'any'); n.push(el('h3', {}, 'Борода и усы'));
   const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.wear.beard ? ' on' : ''), onclick: () => { s.wear.beard = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, 'Нет'))); bi.forEach(b => g.append(thumbEl(b, s.wear.beard === b.id, () => { s.wear.beard = b.id; commit(); render(); }, 'm'))); n.push(g);
   n.push(el('h3', {}, 'Цвет бороды'), swatches(cat.hairColors.map(c => [c.color, c.color, c.label]), c => s.wearColor.beard === c, c => { s.wearColor.beard = c; commit(); }));
@@ -477,15 +478,24 @@ function packGrid(cat, slot, title, sexForThumb, none = 'Нет') {
   const it = lib.pack.items.get(s.wear[slot]); if (it && (it.tint || slot === 'gloves' || slot === 'shoes2' || slot === 'top' || slot === 'bottom')) out.push(swatches(['#f1ede8', '#141416', '#7c2945', '#1f3a5f', '#b56f7b', '#6b6a3a', '#c0602c', '#3a3c42', '#8a1c2a', '#2c6a4a'].map(c => [c, c]), c => s.wearColor[slot] === c, c => { s.wearColor[slot] = c; commit(); }));
   return out;
 }
+const ERA = { ot_monk: 'old', ot_monk_hood: 'old', dr_kimono: 'old', tp_viking_tunic: 'old', tp_bodice: 'old', bt_skirt_long: 'old', bt_skirt_tier: 'old', gown01: 'old', toigo_bodice_dress_with_lace_ruffle_skirt: 'old', toigo_camisole_dress_with_full_skirt: 'old', toigo_dress_with_tiered_skirt: 'old', toigo_strapless_ruffle_top_dress: 'old', toigo_keyhole_neck_dress: 'old', dr_flapper: 'retro', tp_tucked: 'retro', bt_wool: 'retro', bt_harem: 'retro', bt_skirt_lace: 'retro', toigo_shift_dress: 'retro', toigo_halter_dress_knee_length: 'retro', tp_bomber: 'trend', tp_cami: 'trend', tp_halter: 'trend', bt_skirt_mini: 'trend', ot_hero1: 'trend', ot_hero2: 'trend', ot_hero3: 'trend', ot_heroine2: 'trend', ot_skinsuit: 'trend', ot_galactic: 'trend' };
 function tabCloth() {
-  const s = S(), cat = lib.catalog, n = [];
-  n.push(...packGrid('uw', 'uw', 'Нижнее бельё (меши)', null, 'Без белья'));
-  n.push(...packGrid('top', 'top', 'Верх')); n.push(...packGrid('bottom', 'bottom', 'Низ'));
-  const grp = (title, slot, none, pred) => { const items = cat.clothes.filter(c => c.slot === slot && (!pred || pred(c))); if (!items.length) return; n.push(el('h3', {}, title)); const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.clothes[slot] ? ' on' : ''), onclick: () => { s.clothes[slot] = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, none))); items.filter(c => fitOk(c.fit)).concat(items.filter(c => !fitOk(c.fit))).forEach(c => g.append(el('button', { class: 'card thumb' + (s.clothes[slot] === c.id ? ' on' : ''), onclick: () => { s.clothes[slot] = c.id; if (slot === 'outfit') { s.wear.top = null; s.wear.bottom = null; } if (slot === 'headwear') s.hair = null; if (slot === 'shoes') s.wear.shoes2 = null; if (slot === 'hat') s.wear.hat2 = null; commit(); render(); } }, c.preview ? el('img', { src: c.preview, loading: 'lazy' }) : el('div', { class: 'ph' }), el('div', {}, c.label)))); n.push(g); const sel = items.find(c => c.id === s.clothes[slot]); if (sel && sel.tintable) n.push(swatches(cat.garmentColors.map(c => [c.color, c.color, c.label]), c => s.garmentColors[slot] === c, c => { s.garmentColors[slot] = c; commit(); })); };
-  grp('Наряды и костюмы (мужские)', 'outfit', 'Без наряда', c => c.fit === 'male'); grp('Наряды и платья (женские)', 'outfit', 'Без наряда', c => c.fit === 'female'); grp('Наряды (общие)', 'outfit', 'Без наряда', c => c.fit !== 'male' && c.fit !== 'female'); n.push(...packGrid('outfit', 'top', 'Платья и кимоно (меши)')); 
-  grp('Обувь', 'shoes', 'Босиком'); n.push(...packGrid('shoes', 'shoes2', 'Обувь (меши)', null, 'Босиком'));
-  n.push(...packGrid('legwear', 'legwear', 'Носки и чулки')); n.push(...packGrid('gloves', 'gloves', 'Перчатки')); n.push(...packGrid('glasses', 'glasses', 'Очки')); n.push(...packGrid('hat', 'hat2', 'Шапки'));
-  grp('Шляпы', 'hat', 'Без шляпы'); grp('Платки / хиджаб', 'headwear', 'Нет');
+  const s = S(), cat = lib.catalog, n = [], fem = s.gender < .5, sx = fem ? 'f' : 'm';
+  const ownP = i => i.sex === 'u' || i.sex === sx;
+  const eraOf = id => ERA[id] || 'modern';
+  const heads = [['old', 'Былые эпохи'], ['retro', 'Уже немодно'], ['modern', 'В самый раз'], ['trend', 'Писк моды']];
+  const SWC = ['#f1ede8', '#141416', '#7c2945', '#1f3a5f', '#b56f7b', '#6b6a3a', '#c0602c', '#3a3c42', '#8a1c2a', '#2c6a4a'];
+  const pg = (items, slot, none) => { const out = []; if (!items.length) return out; const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.wear[slot] ? ' on' : ''), onclick: () => { s.wear[slot] = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, none))); items.forEach(i => g.append(thumbEl(i, s.wear[slot] === i.id, () => { s.wear[slot] = i.id; if (slot === 'top' || slot === 'bottom') s.clothes.outfit = null; if (slot === 'gloves') s.clothes.gloves = null; if (slot === 'shoes2') s.clothes.shoes = null; if (slot === 'hat2') s.clothes.hat = null; commit(); render(); }, i.sex === 'u' ? sx : i.sex))); out.push(g); const it = lib.pack.items.get(s.wear[slot]); if (it && (it.tint || slot === 'gloves' || slot === 'shoes2' || slot === 'top' || slot === 'bottom')) out.push(swatches(SWC.map(c => [c, c]), c => s.wearColor[slot] === c, c => { s.wearColor[slot] = c; commit(); })); return out; };
+  const hfGrid = (items, slot, none) => { const out = []; if (!items.length) return out; const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.clothes[slot] ? ' on' : ''), onclick: () => { s.clothes[slot] = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, none))); items.forEach(c => g.append(el('button', { class: 'card thumb' + (s.clothes[slot] === c.id ? ' on' : ''), onclick: () => { s.clothes[slot] = c.id; if (slot === 'outfit') { s.wear.top = null; s.wear.bottom = null; } if (slot === 'headwear') s.hair = null; if (slot === 'shoes') s.wear.shoes2 = null; if (slot === 'hat') s.wear.hat2 = null; commit(); render(); } }, c.preview ? el('img', { src: c.preview, loading: 'lazy' }) : el('div', { class: 'ph' }), el('div', {}, c.label)))); out.push(g); const sel = items.find(c => c.id === s.clothes[slot]); if (sel && sel.tintable) out.push(swatches(cat.garmentColors.map(c => [c.color, c.color, c.label]), c => s.garmentColors[slot] === c, c => { s.garmentColors[slot] = c; commit(); })); return out; };
+  const eraPack = (catName, slot, none) => heads.flatMap(([e, t]) => { const items = lib.items(catName, 'any').filter(i => ownP(i) && eraOf(i.id) === e); return items.length ? [el('h3', {}, t), ...pg(items, slot, none)] : []; });
+  const eraHf = slot => heads.flatMap(([e, t]) => { const items = cat.clothes.filter(c => c.slot === slot && fitOk(c.fit) && eraOf(c.id) === e); return items.length ? [el('h3', {}, t), ...hfGrid(items, slot, 'Нет')] : []; });
+  const hfSec = (slot, none) => { const items = cat.clothes.filter(c => c.slot === slot && fitOk(c.fit)); return items.length ? hfGrid(items, slot, none) : []; };
+  n.push(det('Бельё', true, el('h3', {}, 'Нижнее бельё'), ...pg(lib.items('uw', 'any').filter(i => i.sex === sx), 'uw', 'Без белья'), el('h3', {}, 'Носки и чулки'), ...pg(lib.items('legwear', 'any').filter(ownP), 'legwear', 'Нет')));
+  n.push(det('Верх', true, ...eraPack('top', 'top', 'Нет'), ...eraHf('top')));
+  n.push(det('Низ', true, ...eraPack('bottom', 'bottom', 'Нет'), ...eraHf('bottom')));
+  n.push(det('Наряды', false, ...eraPack('outfit', 'top', 'Без наряда'), ...eraHf('outfit')));
+  n.push(det('Обувь', false, el('h3', {}, 'Обувь'), ...hfSec('shoes', 'Босиком'), ...pg(lib.items('shoes', 'any').filter(ownP), 'shoes2', 'Босиком')));
+  n.push(det('Аксессуары', false, el('h3', {}, 'Перчатки'), ...pg(lib.items('gloves', 'any').filter(ownP), 'gloves', 'Нет'), el('h3', {}, 'Очки'), ...pg(lib.items('glasses', 'any').filter(ownP), 'glasses', 'Нет'), el('h3', {}, 'Шапки'), ...pg(lib.items('hat', 'any').filter(ownP), 'hat2', 'Без шапки'), ...hfSec('hat', 'Без шляпы'), el('h3', {}, 'Платки / хиджаб'), ...hfSec('headwear', 'Нет')));
   return n;
 }
 const METALS = [['gold', '#e6b94a'], ['silver', '#dadde2'], ['rose', '#e0a090'], ['black', '#1b1b20'], ['steel', '#bfc3c9']];

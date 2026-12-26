@@ -197,9 +197,14 @@ export class Character {
     const s = this.state, out = [], lib = this.lib, fem = s.gender < .5;
     const add = (slot, id) => { if (!id) return; const it = lib.pack.items.get(id); if (it) it.parts.forEach(p => out.push({ key: 'x:' + slot + ':' + p.name, slot, it, p })); };
     const w = s.wear;
-    add('uw', w.uw); add('legwear', w.legwear);
+    const cov = f => f === 'loose3' ? 3 : f === 'loose2' ? 2 : f === 'loose1' ? 1 : 0;
+    const topIt = w.top ? lib.pack.items.get(w.top) : null, botIt = w.bottom ? lib.pack.items.get(w.bottom) : null;
+    let showUw = !!w.uw;
+    if (s.clothes.outfit || (topIt && topIt.cat === 'outfit')) showUw = false;
+    else if (botIt && cov(botIt.fit) >= 1) showUw = false;
+    if (showUw) add('uw', w.uw); add('legwear', w.legwear);
     if (!s.clothes.outfit) { add('top', w.top); add('bottom', w.bottom); }
-    add('gloves', w.gloves); add('shoes2', w.shoes2); add('glasses', w.glasses); add('beard', w.beard); add('nails', w.nails); add('toenails', w.toenails); add('hat2', w.hat2);
+    add('gloves', w.gloves); add('shoes2', w.shoes2); add('glasses', w.glasses); add('beard', w.beard); add('hair2', w.hair2); add('nails', w.nails); add('toenails', w.toenails); add('hat2', w.hat2);
     if (s.clothes.outfit) add('outfit2', null);
     return out;
   }
@@ -253,15 +258,27 @@ export class Character {
     return rec;
   }
   _postFit() {
-    
     const pr = this.avatar.proxies, hasShoes = !!this.state.clothes.shoes || !!this.state.wear.shoes2, hasSock = [...pr.keys()].some(k => k.startsWith('x:legwear'));
     const hasUw = [...pr.keys()].some(k => k.startsWith('x:uw'));
+    const looseOf = f => f === 'loose3' ? 3 : f === 'loose2' ? 2 : f === 'loose1' ? 1 : 0;
+    const uwD = hasUw ? 0.0016 : 0;
+    const hasTop = [...pr.keys()].some(k => k.startsWith('x:top')), hasBottom = [...pr.keys()].some(k => k.startsWith('x:bottom'));
     for (const [k, rec] of pr) {
       let d = 0;
-      if (k.startsWith('x:legwear') && hasShoes) d = -0.0032;
-      else if (k.startsWith('x:top') || k.startsWith('x:bottom')) d = hasUw ? 0.0022 : 0.0005;
-      else if (k.startsWith('x:uw')) d = 0.0003; else if (k.startsWith('x:gloves')) d = 0.0022; else if (k.startsWith('x:shoes2')) d = hasSock ? 0.005 : 0.0025;
-      else if (rec.meta && rec.meta.kind === 'clothes' && !rec.x) { if (/^shoes/i.test(rec.meta.id) || (this.lib.catalog.clothes.find(c => c.id === rec.meta.id) || {}).slot === 'shoes') d = hasSock ? 0.005 : 0.0025; else if (hasUw) d = 0.002; }
+      if (k.startsWith('x:legwear')) d = hasShoes ? -0.0032 : 0.0012;
+      else if (k.startsWith('x:top')) d = 0.0018 + 0.0028 * looseOf(rec.it && rec.it.fit) + uwD + (hasBottom ? 0.0022 : 0);
+      else if (k.startsWith('x:bottom')) d = 0.0012 + 0.0028 * looseOf(rec.it && rec.it.fit) + uwD - (hasTop ? 0.0012 : 0);
+      else if (k.startsWith('x:uw')) d = 0.0012;
+      else if (k.startsWith('x:gloves')) d = 0.0022;
+      else if (k.startsWith('x:shoes2')) d = hasSock ? 0.005 : 0.0025;
+      else if (k.startsWith('x:hat2')) d = 0.0032;
+      else if (rec.meta && rec.meta.kind === 'clothes' && !rec.x) {
+        const cSlot = (this.lib.catalog.clothes.find(c => c.id === rec.meta.id) || {}).slot;
+        if (/^shoes/i.test(rec.meta.id) || cSlot === 'shoes') d = hasSock ? 0.005 : 0.0025;
+        else if (cSlot === 'outfit') d = 0.0042;
+        else if (cSlot === 'hat' || cSlot === 'headwear') d = 0.0032;
+        else d = 0.0020 + uwD;
+      }
       if (!d) continue;
       const g = rec.mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal;
       for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + nor.getX(i) * d, pos.getY(i) + nor.getY(i) * d, pos.getZ(i) + nor.getZ(i) * d);
@@ -902,10 +919,11 @@ export class Character {
   hit(worldPt, worldNormal, force = 1) {
     if (this.rag && this.rag.active) { this.rag.push(worldPt, worldNormal.clone().multiplyScalar(-1), force); this._addHitFx(worldPt, worldNormal, force); return; }
     this._addHitFx(worldPt, worldNormal, force);
+    this._swearT = this._time + 2.4; try { this.setMood('angry', Math.min(1, .45 + force * .25)); } catch (e) {}
     const r = this.react; this.fx.heat += .36 * force; this.hitCount++; this.lastHit = { pt: worldPt.clone(), n: worldNormal.clone(), a: this._anchor(worldPt) }; this.lastHitT = this._time;
     if (r.state === 'none' || r.state === 'flinch') { r.state = 'flinch'; r.t = 0; this.flinchDir = worldNormal.clone().multiplyScalar(-1).setY(0).normalize(); this.flinchAmp = .5 + force * .4; }
     if (r.state === 'grab') { if (this.fx.heat > 1.7) this._fall(worldNormal.clone().multiplyScalar(-1), force); }
-    else if (this.fx.heat > 1.0 && r.state !== 'fall') { r.state = 'grab'; r.t = 0; r.hitAnchor = this.lastHit.a; this.flinchDir = worldNormal.clone().multiplyScalar(-1).setY(0).normalize(); this.fx.grabHeat = this.fx.heat; }
+    else if (this.fx.heat > 0.85 && r.state !== 'fall') { r.state = 'grab'; r.t = 0; r.hitAnchor = this.lastHit.a; this.flinchDir = worldNormal.clone().multiplyScalar(-1).setY(0).normalize(); this.fx.grabHeat = this.fx.heat; }
     if (force > 2.2) this._fall(worldNormal.clone().multiplyScalar(-1), force);
   }
   _addHitFx(pt, n, force) {
@@ -940,7 +958,7 @@ export class Character {
     const r = this.react; if (r.state === 'none' || r.state === 'fall' || r.state === 'lie') return;
     const idx = this.idx; let amp = 0, fold = 0;
     if (r.state === 'flinch') { const u = r.t / .45; amp = Math.sin(Math.PI * clamp(u, 0, 1)) * (this.flinchAmp || 1) * .22; }
-    if (r.state === 'grab') { const u = clamp(r.t / .35, 0, 1); amp = .16 * u; fold = .55 * u + Math.sin(r.t * 7) * .03; this.hipsOff.y -= .05 * this.s * u; if (r.hitAnchor) { const part = r.hitAnchor.key; const side = /Right/.test(part) ? 'Right' : 'Left'; const arm = (/Left/.test(part) ? 'Right' : /Right/.test(part) ? 'Left' : 'Right') + 'Hand'; this.ctrl.ik[arm] = { fn: () => this._anchorWorld(r.hitAnchor, new V3()), w: u, pole: this._cs(.4, -.4, -.5) }; if (/Spine|Hips|Neck/.test(part)) this.ctrl.ik[(side === 'Left' ? 'Right' : 'Left') + 'Hand'] = { fn: () => this._anchorWorld(r.hitAnchor, new V3()), w: u, pole: this._cs(-.4, -.4, -.5) }; } }
+    if (r.state === 'grab') { const uu = clamp(r.t / .5, 0, 1); const u = uu * uu * (3 - 2 * uu); amp = .15 * u; fold = .45 * u + Math.sin(r.t * 6) * .025 * u; this.hipsOff.y -= .05 * this.s * u; if (r.hitAnchor) { const part = r.hitAnchor.key; const side = /Right/.test(part) ? 'Right' : 'Left'; const arm = (/Left/.test(part) ? 'Right' : /Right/.test(part) ? 'Left' : 'Right') + 'Hand'; this.ctrl.ik[arm] = { fn: () => this._anchorWorld(r.hitAnchor, new V3()), w: u, pole: this._cs(.4, -.4, -.5) }; if (/Spine|Hips|Neck/.test(part)) this.ctrl.ik[(side === 'Left' ? 'Right' : 'Left') + 'Hand'] = { fn: () => this._anchorWorld(r.hitAnchor, new V3()), w: u, pole: this._cs(-.4, -.4, -.5) }; } }
     if (amp <= 0) return;
     const d = this.flinchDir || new V3(0, 0, -1), ax = new V3().crossVectors(new V3(0, 1, 0), d).normalize(), q = new QT().setFromAxisAngle(ax, amp);
     const qf = new QT().setFromAxisAngle(this._cs(1, 0, 0).setY(0).normalize(), fold);
@@ -951,21 +969,54 @@ export class Character {
   }
   _reactStep(dt) {
     const r = this.react; r.t += dt;
+    if (this._swearT && this._time > this._swearT) { this._swearT = 0; try { this.setMood('neutral', 0); } catch (e) {} }
+    if (r.state === 'return') {
+      const k = clamp(r.t / r.dur, 0, 1), e = k * k * (3 - 2 * k);
+      this.group.position.lerpVectors(r.from, r.to, e);
+      this.group.position.y = Math.abs(Math.sin(k * Math.PI * r.steps)) * 0.018 * this.s;
+      let dy = r.yawTravel - r.yawFrom; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+      const k2 = clamp(k / .7, 0, 1), e2 = k2 * k2 * (3 - 2 * k2);
+      let yaw = r.yawFrom + dy * e2;
+      let dy2 = r.yawTo - r.yawTravel; while (dy2 > Math.PI) dy2 -= 2 * Math.PI; while (dy2 < -Math.PI) dy2 += 2 * Math.PI;
+      const k3 = clamp((k - .7) / .3, 0, 1), e3 = k3 * k3 * (3 - 2 * k3);
+      yaw += dy2 * e3;
+      this.group.quaternion.setFromAxisAngle(AY, yaw);
+      if (k >= 1) { this.group.position.copy(r.to); this.group.quaternion.setFromAxisAngle(AY, r.yawTo); r.state = 'none'; this.lift = 0; this.setAnimation('idle', { force: true }); }
+      return;
+    }
     if (r.state === 'flinch' && r.t > .5) r.state = 'none';
     if (r.state === 'grab') {
       const back = this.toWorldDir(new V3(0, 0, -this.F)).setY(0); if (this.flinchDir) back.copy(this.flinchDir);
-      if (r.t < 1.1) this.group.position.addScaledVector(back, dt * .32 * clamp(r.t * 3, 0, 1));
+      if (r.t < 1.1) this.group.position.addScaledVector(back, dt * .20 * clamp(r.t * 2.2, 0, 1));
       if (r.t > 2.4 + Math.min(1.5, (this.fx.grabHeat || 1) - 1)) { r.state = 'none'; this.ctrl.ik = {}; }
       if (this.fx.heat > 1.9) this._fall(back.clone().multiplyScalar(-1), 1.4);
     } else if (r.state === 'none' && Object.keys(this.ctrl.ik || {}).length && !this.socialIK) this.ctrl.ik = this.ctrl.ik;
     if (r.state === 'fall') { if (this.rag && this.rag.active) { if ((r.t > 1.2 && this.rag.calm(dt) > 1.0) || r.t > 6) { r.state = 'lie'; r.t = 0; } } else if (r.t > .5) { r.state = 'lie'; r.t = 0; this.setAnimation(Math.random() < .5 ? 'lie_back' : 'lie_prone', { force: true }); } }
     else if (r.state === 'lie') { if (this.rag && this.rag.active) this.rag.calm(dt); if (r.t > 2.2) this._getupStart(); }
-    else if (r.state === 'getup') { if (r.t > r.dur) { r.state = 'none'; this.snap = null; this.setAnimation('idle', { force: true }); this.lift = 0; this.clearIK(); this.fx.heat = 0; this.fightHealth = 1; } }
+    else if (r.state === 'getup') { if (r.t > r.dur) { this.snap = null; this.lift = 0; this.clearIK(); this.fx.heat = 0; this.fightHealth = 1; this.setAnimation('idle', { force: true }); this._startReturn(); } }
   }
   _fall(dir, force) {
     if (this.react.state === 'fall') return; this.react.state = 'fall'; this.react.t = 0; this.ctrl.ik = {}; this.fx.heat = 0;
-    const R = Character.Ragdoll; if (R && Character.CANNON) { this.rag = new R(this); this.rag.start(dir.clone().setY(0.15).normalize().multiplyScalar(2.2 * force)); } else { this.setAnimation(Math.random() < .5 ? 'lie_back' : 'lie_prone', { force: true }); }
+    this.standPos = this.group.position.clone();
+    const R = Character.Ragdoll; if (R && Character.CANNON) { this.rag = new R(this); this.rag.start(dir.clone().setY(0.06).normalize().multiplyScalar(1.5 * force)); } else { this.setAnimation(Math.random() < .5 ? 'lie_back' : 'lie_prone', { force: true }); }
     this.onFall && this.onFall(this);
+  }
+  _startReturn() {
+    const r = this.react;
+    const to = (this.spawnPos ? this.spawnPos.clone() : null) || (this.standPos ? this.standPos.clone() : null) || this.group.position.clone();
+    to.y = 0;
+    const from = this.group.position.clone(); from.y = 0;
+    const dist = from.distanceTo(to);
+    if (dist < 0.06) { r.state = 'none'; return; }
+    const f = new V3(0, 0, 1).applyQuaternion(this.group.quaternion);
+    const dir = to.clone().sub(from).normalize();
+    r.state = 'return'; r.t = 0;
+    r.from = from; r.to = to;
+    r.yawFrom = Math.atan2(f.x * this.F, f.z * this.F);
+    r.yawTravel = Math.atan2(dir.x * this.F, dir.z * this.F);
+    r.yawTo = (this.spawnYaw !== undefined && this.spawnYaw !== null) ? this.spawnYaw : r.yawFrom;
+    r.dur = clamp(dist / 1.15, .9, 3.2);
+    r.steps = Math.max(2, Math.round(dist / .45));
   }
   _ragStop() { if (this.rag) { this.rag.stop(); this.rag = null; } }
   _ragPose() { this.rag.step(this._dt || 1 / 60); this.rag.apply(); }

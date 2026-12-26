@@ -29,7 +29,7 @@ document.addEventListener('contextmenu', e => { if (e.target.id === 'stage') e.p
 
 let lib;
 try {
-  lib = await HL.HumanLibrary.create({ onStatus: setMsg, textureSize: coarse ? '1k' : '2k', anisotropy: coarse ? 4 : 8, packUrl: new URL('../assets/humanvault.pack', import.meta.url).href });
+  lib = await HL.HumanLibrary.create({ onStatus: setMsg, textureSize: coarse ? '1k' : '2k', anisotropy: coarse ? 4 : 8, packUrl: new URL('../assets/humanvault.pack.gz', import.meta.url).href });
 } catch (e) {
   console.error(e); const box = $('#ldErr'); box.style.display = 'block';
   box.innerHTML = '<p style="color:#f99">Не удалось загрузить ассеты.<br>' + String(e.message || e).replace(/</g, '&lt;') + '</p>'; box.append(el('button', { class: 'btn pri', onclick: () => location.reload() }, 'Повторить')); throw e;
@@ -39,7 +39,7 @@ const { Character, RU } = HL;
  
 const canvas = $('#stage');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1.5 : 2)); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 Character.renderer = renderer; Character.bakeSize = coarse ? 1024 : 2048;
 setMsg('Физика (cannon-es)…'); try { Character.CANNON = await IMP('cannon-es'); } catch (e) { console.warn('cannon-es недоступен', e); }
@@ -50,7 +50,7 @@ const controls = new OrbitControls(camera, canvas);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, screenSpacePanning: true, minDistance: 0.14, maxDistance: 9, rotateSpeed: 0.75, zoomSpeed: 0.9, panSpeed: 0.9 });
 controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }; controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 let tween = null; controls.addEventListener('start', () => { tween = null; });
-const key = new THREE.DirectionalLight(0xfff0e4, 2.5); key.position.set(2.2, 3.6, 3.4); key.castShadow = true; key.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+const key = new THREE.DirectionalLight(0xfff0e4, 2.5); key.position.set(2.2, 3.6, 3.4); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
 Object.assign(key.shadow.camera, { left: -2.2, right: 2.2, top: 2.4, bottom: -0.4, near: 0.5, far: 12 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
 const fill = new THREE.DirectionalLight(0xdbe6ff, 0.7); fill.position.set(-3, 1.8, 2); const rim = new THREE.DirectionalLight(0xffe0cc, 1.3); rim.position.set(-1.5, 2.6, -3.2);
 scene.add(key, fill, rim, new THREE.HemisphereLight(0xffffff, 0xcdb7a8, 0.35));
@@ -64,7 +64,6 @@ const social = { mode: null, t: 0, rel: 0, auto: false, timer: 0, tool: 'orbit' 
 const chars = []; let cur = 0; const C = () => chars[cur] || chars[0];
 const statusEl = $('#status');
 const setBusy = b => { statusEl.classList.toggle('busy', b); statusEl.lastElementChild.textContent = b ? 'обновление…' : 'готов'; };
-if (!lib.pack.list.length) { statusEl.classList.add('busy'); statusEl.lastElementChild.textContent = 'пак одежды не загружен'; }
 async function addChar(sex = 'm', race = 'european', build = 'slim') {
   const ch = new Character(lib); scene.add(ch.group); ch.onBusy = b => setBusy(chars.some(c => c._busy)); ch.onChange = () => { ch._thumbSig = null; };
   await ch.loadState(HL.makeState(sex, race, build)); chars.push(ch); layoutChars(); await playByName(ch, defaultIdle(ch)); return ch;
@@ -172,9 +171,8 @@ async function pvRender(sig, st, frame) {
 }
 function bodySig(ch) { const s = ch.state; return [s.gender.toFixed(1), s.weight.toFixed(1), s.muscle.toFixed(1), s.race, s.tone, s.age.toFixed(1), s.height.toFixed(1)].join('|'); }
 function pvThumb(kind, id, over, frame) {
-  if (coarse) return Promise.resolve(null);
   const ch = C(), sig = bodySig(ch) + '|' + kind + id; if (pvCache.has(sig)) return pvCache.get(sig);
-  const p = new Promise(res => { pvQ.push(async () => { const st = JSON.parse(JSON.stringify(ch.state)); st.hair = null; st.clothes = { outfit: null, shoes: null, hat: null, headwear: null }; st.wear = { uw: null, legwear: null, top: null, bottom: null, gloves: null, glasses: null, beard: null, nails: null, toenails: null, hat2: null, shoes2: null }; st.tattoos = []; st.piercings = []; st.jewelry = []; st.skin = { ...HL.DEFAULT_SKIN }; Object.assign(st.detail, over.reset || {}, over.d || {}); if (over.top) Object.assign(st, over.top); res(await pvRender(sig, st, frame)); }); pvRun(); });
+  const p = new Promise(res => { pvQ.push(async () => { const st = JSON.parse(JSON.stringify(ch.state)); st.hair = null; st.clothes = { outfit: null, shoes: null, hat: null, headwear: null }; st.wear = { uw: null, legwear: null, top: null, bottom: null, gloves: null, glasses: null, beard: null, nails: null, toenails: null, hat2: null }; st.tattoos = []; st.piercings = []; st.jewelry = []; st.skin = { ...HL.DEFAULT_SKIN }; Object.assign(st.detail, over.reset || {}, over.d || {}); if (over.top) Object.assign(st, over.top); res(await pvRender(sig, st, frame)); }); pvRun(); });
   pvCache.set(sig, p); return p;
 }
 async function pvRun() { if (pvBusy) return; pvBusy = true; while (pvQ.length) { const f = pvQ.shift(); try { await f(); } catch (e) { console.warn('pv', e); } await new Promise(r => setTimeout(r, 16)); } pvBusy = false; }
@@ -280,7 +278,6 @@ function tabHair() {
   const fem = s.gender < .5; sec(fem ? 'Женские' : 'Мужские', f => f === (fem ? 'female' : 'male')); sec('Общие', f => f === 'unisex'); sec(fem ? 'Мужские' : 'Женские', f => f === (fem ? 'male' : 'female'));
   const bi = lib.items('beard', 'any'); n.push(el('h3', {}, 'Борода и усы'));
   const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.wear.beard ? ' on' : ''), onclick: () => { s.wear.beard = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, 'Нет'))); bi.forEach(b => g.append(thumbEl(b, s.wear.beard === b.id, () => { s.wear.beard = b.id; commit(); render(); }, 'm'))); n.push(g);
-  n.push(el('h3', {}, 'Цвет бороды'), swatches(cat.hairColors.map(c => [c.color, c.color, c.label]), c => s.wearColor.beard === c, c => { s.wearColor.beard = c; commit(); }));
   n.push(el('p', { class: 'note' }, 'Щетина рисуется на коже (вкладка «Кожа»). Волосы реагируют на движение головы и ветер.'));
   return n;
 }
@@ -288,16 +285,16 @@ function packGrid(cat, slot, title, sexForThumb, none = 'Нет') {
   const s = S(), items = lib.items(cat, 'any'), out = []; if (!items.length) return out;
   out.push(el('h3', {}, title)); const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.wear[slot] ? ' on' : ''), onclick: () => { s.wear[slot] = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, none)));
   const sx = C().state.gender < .5 ? 'f' : 'm'; const ord = items.filter(i => i.sex === sx || i.sex === 'u').concat(items.filter(i => !(i.sex === sx || i.sex === 'u')));
-  ord.forEach(i => g.append(thumbEl(i, s.wear[slot] === i.id, () => { s.wear[slot] = i.id; if (slot === 'top' || slot === 'bottom') s.clothes.outfit = null; if (slot === 'top') s.clothes.top = null; if (slot === 'bottom') s.clothes.bottom = null; if (slot === 'gloves') s.clothes.gloves = null; if (slot === 'shoes2') s.clothes.shoes = null; if (slot === 'hat2') s.clothes.hat = null; commit(); render(); }, i.sex === 'u' ? sx : i.sex))); out.push(g);
-  const it = lib.pack.items.get(s.wear[slot]); if (it && (it.tint || slot === 'gloves' || slot === 'shoes2' || slot === 'top' || slot === 'bottom')) out.push(swatches(['#f1ede8', '#141416', '#7c2945', '#1f3a5f', '#b56f7b', '#6b6a3a', '#c0602c', '#3a3c42', '#8a1c2a', '#2c6a4a'].map(c => [c, c]), c => s.wearColor[slot] === c, c => { s.wearColor[slot] = c; commit(); }));
+  ord.forEach(i => g.append(thumbEl(i, s.wear[slot] === i.id, () => { s.wear[slot] = i.id; if (slot === 'top' || slot === 'bottom') s.clothes.outfit = null; commit(); render(); }, i.sex === 'u' ? sx : i.sex))); out.push(g);
+  const it = lib.pack.items.get(s.wear[slot]); if (it && it.tint) out.push(swatches(['#f1ede8', '#141416', '#7c2945', '#1f3a5f', '#b56f7b', '#6b6a3a', '#c0602c', '#3a3c42', '#8a1c2a', '#2c6a4a'].map(c => [c, c]), c => s.wearColor[slot] === c, c => { s.wearColor[slot] = c; commit(); }));
   return out;
 }
 function tabCloth() {
   const s = S(), cat = lib.catalog, n = [];
   n.push(...packGrid('uw', 'uw', 'Нижнее бельё (меши)', null, 'Без белья'));
   n.push(...packGrid('top', 'top', 'Верх')); n.push(...packGrid('bottom', 'bottom', 'Низ'));
-  const grp = (title, slot, none) => { const items = cat.clothes.filter(c => c.slot === slot); if (!items.length) return; n.push(el('h3', {}, title)); const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.clothes[slot] ? ' on' : ''), onclick: () => { s.clothes[slot] = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, none))); items.filter(c => fitOk(c.fit)).concat(items.filter(c => !fitOk(c.fit))).forEach(c => g.append(el('button', { class: 'card thumb' + (s.clothes[slot] === c.id ? ' on' : ''), onclick: () => { s.clothes[slot] = c.id; if (slot === 'outfit') { s.wear.top = null; s.wear.bottom = null; } if (slot === 'headwear') s.hair = null; if (slot === 'top') s.wear.top = null; if (slot === 'bottom') s.wear.bottom = null; if (slot === 'gloves') s.wear.gloves = null; if (slot === 'shoes') s.wear.shoes2 = null; if (slot === 'hat') s.wear.hat2 = null; commit(); render(); } }, c.preview ? el('img', { src: c.preview, loading: 'lazy' }) : el('div', { class: 'ph' }), el('div', {}, c.label)))); n.push(g); const sel = items.find(c => c.id === s.clothes[slot]); if (sel && sel.tintable) n.push(swatches(cat.garmentColors.map(c => [c.color, c.color, c.label]), c => s.garmentColors[slot] === c, c => { s.garmentColors[slot] = c; commit(); })); };
-  grp('Верх (каталог)', 'top', 'Нет'); grp('Низ (каталог)', 'bottom', 'Нет'); grp('Перчатки (каталог)', 'gloves', 'Нет'); grp('Наряды, платья, костюмы', 'outfit', 'Без наряда'); n.push(...packGrid('outfit', 'top', 'Платья и кимоно (меши)')); 
+  const grp = (title, slot, none) => { const items = cat.clothes.filter(c => c.slot === slot); if (!items.length) return; n.push(el('h3', {}, title)); const g = el('div', { class: 'grid g3' }); g.append(el('button', { class: 'card thumb' + (!s.clothes[slot] ? ' on' : ''), onclick: () => { s.clothes[slot] = null; commit(); render(); } }, el('div', { class: 'ph' }, '∅'), el('div', {}, none))); items.filter(c => fitOk(c.fit)).concat(items.filter(c => !fitOk(c.fit))).forEach(c => g.append(el('button', { class: 'card thumb' + (s.clothes[slot] === c.id ? ' on' : ''), onclick: () => { s.clothes[slot] = c.id; if (slot === 'outfit') { s.wear.top = null; s.wear.bottom = null; } if (slot === 'headwear') s.hair = null; commit(); render(); } }, c.preview ? el('img', { src: c.preview, loading: 'lazy' }) : el('div', { class: 'ph' }), el('div', {}, c.label)))); n.push(g); const sel = items.find(c => c.id === s.clothes[slot]); if (sel && sel.tintable) n.push(swatches(cat.garmentColors.map(c => [c.color, c.color, c.label]), c => s.garmentColors[slot] === c, c => { s.garmentColors[slot] = c; commit(); })); };
+  grp('Наряды, платья, костюмы', 'outfit', 'Без наряда'); n.push(...packGrid('outfit', 'top', 'Платья и кимоно (меши)')); 
   grp('Обувь', 'shoes', 'Босиком'); n.push(...packGrid('shoes', 'shoes2', 'Обувь (меши)', null, 'Босиком'));
   n.push(...packGrid('legwear', 'legwear', 'Носки и чулки')); n.push(...packGrid('gloves', 'gloves', 'Перчатки')); n.push(...packGrid('glasses', 'glasses', 'Очки')); n.push(...packGrid('hat', 'hat2', 'Шапки'));
   grp('Шляпы', 'hat', 'Без шляпы'); grp('Платки / хиджаб', 'headwear', 'Нет');
@@ -433,20 +430,20 @@ function stepSocial(dt) {
   if (m === 'talk') { placePair(A, B, 1.0, dt); if (t > 5 + (social.turn || 0) * 0) { social.t = 0; social.turn = (social.turn || 0) ^ 1; const sp = social.turn ? B : A, li = social.turn ? A : B; playByName(sp, sexOf(sp) === 'f' ? 'F_Talking_Variations_00' + (1 + Math.random() * 5 | 0) : 'M_Talking_Variations_00' + (1 + Math.random() * 9 | 0)); playByName(li, defaultIdle(li)); li.setMood('smiling', .6); sp.setMood('neutral', 0); } }
   else if (m === 'dance') placePair(A, B, 1.0, dt);
   else if (m === 'hug' || m === 'kiss') {
-    const d = m === 'hug' ? .5 : .4; placePair(A, B, d, dt); const u = clamp(t / 1.8, 0, 1);
+    const d = m === 'hug' ? .46 : .36; placePair(A, B, d, dt); const u = clamp(t / 1.8, 0, 1);
     for (const [c, o] of [[A, B], [B, A]]) { const back = o.toWorldDir(new V3(0, 0, -o.F)).normalize(), right = o.toWorldDir(new V3(o.sx, 0, 0)).normalize(); const sp = o.bonePos('Spine2'); const waist = o.bonePos('Spine');
-      if (m === 'hug') { ik(c, 'LeftHand', { fn: () => sp.clone().addScaledVector(back, .13).addScaledVector(right, -.1), w: u, pole: c._cs(.8, -.1, -.2) }); ik(c, 'RightHand', { fn: () => sp.clone().addScaledVector(back, .13).addScaledVector(right, .1), w: u, pole: c._cs(-.8, -.1, -.2) }); }
-      else { ik(c, 'LeftHand', { fn: () => waist.clone().addScaledVector(back, .11).addScaledVector(right, -.1), w: u, pole: c._cs(.8, -.1, -.2) }); ik(c, 'RightHand', { fn: () => o.bonePos('Neck').addScaledVector(back, .09), w: u, pole: c._cs(-.8, .1, -.2) }); c.setMood('smiling', .5); } }
+      if (m === 'hug') { ik(c, 'LeftHand', { fn: () => sp.clone().addScaledVector(back, .1).addScaledVector(right, -.1), w: u, pole: c._cs(.8, -.1, -.2) }); ik(c, 'RightHand', { fn: () => sp.clone().addScaledVector(back, .1).addScaledVector(right, .1), w: u, pole: c._cs(-.8, -.1, -.2) }); }
+      else { ik(c, 'LeftHand', { fn: () => waist.clone().addScaledVector(back, .08).addScaledVector(right, -.1), w: u, pole: c._cs(.8, -.1, -.2) }); ik(c, 'RightHand', { fn: () => o.bonePos('Neck').addScaledVector(back, .05), w: u, pole: c._cs(-.8, .1, -.2) }); c.setMood('smiling', .5); } }
   }
-  else if (m === 'hands') { placePair(A, B, .75, dt); const u = clamp(t / 1.2, 0, 1); ik(A, 'RightHand', { fn: () => B.bonePos('LeftHand').add(new V3(0, -.015, 0)), w: u, pole: A._cs(-.4, -.5, 0) }); ik(B, 'LeftHand', { fn: () => A.bonePos('RightHand').add(new V3(0, -.015, 0)), w: u, pole: B._cs(.4, -.5, 0) }); }
+  else if (m === 'hands') { placePair(A, B, .75, dt); const u = clamp(t / 1.2, 0, 1); ik(A, 'RightHand', { fn: () => B.bonePos('LeftHand'), w: u, pole: A._cs(-.4, -.5, 0) }); ik(B, 'LeftHand', { fn: () => A.bonePos('RightHand'), w: u, pole: B._cs(.4, -.5, 0) }); }
   else if (m === 'belly') { placePair(A, B, .62, dt); const u = clamp(t / 1.2, 0, 1); ik(A, 'RightHand', { fn: () => { const p = B.group.localToWorld(B.LMK.belly.clone()); const ang = t * 2.4; return p.add(new V3(0, Math.sin(ang) * .035, 0)).addScaledVector(B.toWorldDir(new V3(1, 0, 0)).normalize(), Math.cos(ang) * .035).addScaledVector(B.toWorldDir(new V3(0, 0, B.F)).normalize(), .035); }, w: u, pole: A._cs(-.6, -.3, -.3) }); B.setMood('joy', .5); }
-  else if (m === 'massage') { const back = B.toWorldDir(new V3(0, 0, -B.F)).setY(0).normalize(); const kPos = 1 - Math.exp(-dt * 2.2); A.group.position.lerp(B.group.position.clone().addScaledVector(back, .44), kPos); A.group.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), yawTo(A, B.group.position.clone().sub(A.group.position).setY(0))), kPos); const u = clamp(t / 1.2, 0, 1); const sq = Math.sin(t * 3) * .015;
+  else if (m === 'massage') { placePair(A, B, .5, dt); const u = clamp(t / 1.2, 0, 1); const sq = Math.sin(t * 3) * .015;
     ik(A, 'LeftHand', { fn: () => B.bonePos('LeftArm').add(new V3(0, .03 + sq, 0)), w: u, pole: A._cs(.7, -.2, -.3) }); ik(A, 'RightHand', { fn: () => B.bonePos('RightArm').add(new V3(0, .03 - sq, 0)), w: u, pole: A._cs(-.7, -.2, -.3) }); B.setMood('joy', .4); }
   else if (m === 'fight') {
-    placePair(A, B, .82, dt); for (const [at, df] of [[A, B], [B, A]]) {
+    placePair(A, B, .95, dt); for (const [at, df] of [[A, B], [B, A]]) {
       if (at.react.state !== 'none' || df.react.state === 'fall' || df.react.state === 'lie' || df.react.state === 'getup') continue; at.nextPunch -= dt; const cyc = (at._time * 1.2) % 2;
       const peak = (cyc > .3 && cyc < .4) || (cyc > 1.3 && cyc < 1.4);
-      if (peak && !at._punched) { at._punched = true; if (Math.random() < .85) { const tgt = df.bonePos(Math.random() < .35 ? 'Head' : 'Spine2'); const fist = at.bonePos(cyc < 1 ? 'LeftHand' : 'RightHand'); if (fist.distanceTo(tgt) < .45) { const n = at.group.position.clone().sub(df.group.position).setY(0).normalize(); df.hit(tgt, n, .85 + Math.random() * .5); } } } if (!peak) at._punched = false;
+      if (peak && !at._punched) { at._punched = true; if (Math.random() < .8) { const tgt = df.bonePos(Math.random() < .35 ? 'Head' : 'Spine2'); const n = at.group.position.clone().sub(df.group.position).setY(0).normalize(); df.hit(tgt, n, .85 + Math.random() * .5); } } if (!peak) at._punched = false;
     }
   }
 }

@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as HL from '../PIBShums.js';
 import { TATS, TAT_LABEL, tatCanvas } from './tattoos.js';
 import { PRESETS, ANIM, POSES, ACTS } from './data.js';
+import { LogoScreen } from '../../../PIBSengine/src/boot/logo.js';
 
 const V3 = THREE.Vector3; const IMP = s => import(s);
 const $ = (s, e = document) => e.querySelector(s);
@@ -15,7 +16,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 const ic = (n, t) => el('span', { html: `<i data-lucide="${n}"></i>` + (t ? ' ' + t : ''), style: 'display:inline-flex;gap:6px;align-items:center' });
 const icons = () => { try { window.lucide && window.lucide.createIcons(); } catch (e) {} };
-const setMsg = m => { const e = $('#ldMsg'); if (e) e.textContent = m; };
+const setMsg = m => { const e = $('#ldMsg'); if (e) e.textContent = m; const b = window.__boot; if (b) b.setStatus(m); };
 addEventListener('unhandledrejection', e => setMsg('Ошибка: ' + (e.reason && e.reason.message || e.reason)));
 addEventListener('error', e => { if (e.message) setMsg('Ошибка: ' + e.message); });
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -27,12 +28,18 @@ addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && ['+', '-', '=
 document.addEventListener('selectstart', e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
 document.addEventListener('contextmenu', e => { if (e.target.id === 'stage') e.preventDefault(); });
 
+const bootLogo = new LogoScreen();
+window.__boot = bootLogo;
+bootLogo.start();
 let lib;
 try {
   lib = await HL.HumanLibrary.create({ onStatus: setMsg, textureSize: coarse ? '1k' : '2k', anisotropy: coarse ? 4 : 8, packUrl: new URL('../assets/humanvault.pack.gz', import.meta.url).href });
 } catch (e) {
-  console.error(e); const box = $('#ldErr'); box.style.display = 'block';
-  box.innerHTML = '<p style="color:#f99">Не удалось загрузить ассеты.<br>' + String(e.message || e).replace(/</g, '&lt;') + '</p>'; box.append(el('button', { class: 'btn pri', onclick: () => location.reload() }, 'Повторить')); throw e;
+  console.error(e); bootLogo.setStatus('Не удалось загрузить ассеты: ' + String(e.message || e));
+  const rb = el('button', { onclick: () => location.reload() }, 'Повторить');
+  rb.style.cssText = 'position:absolute;left:50%;bottom:76px;transform:translateX(-50%);background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:999px;padding:8px 18px;font-size:12px;cursor:pointer';
+  bootLogo.el.append(rb);
+  throw e;
 }
 const { Character, RU } = HL;
 
@@ -498,5 +505,5 @@ renderer.setAnimationLoop(() => {
   if (tween) { tween.t = Math.min(1, tween.t + dt / 0.85); const k = tween.t < .5 ? 4 * tween.t ** 3 : 1 - ((-2 * tween.t + 2) ** 3) / 2; controls.target.lerpVectors(tween.t0, tween.t1, k); const sp0 = tween.sp0, sp1 = tween.sp1; const sph = new THREE.Spherical(THREE.MathUtils.lerp(sp0.radius, sp1.radius, k), THREE.MathUtils.lerp(sp0.phi, sp1.phi, k), sp0.theta + tween.dth * k); camera.position.copy(controls.target).add(new V3().setFromSpherical(sph)); if (tween.t >= 1) tween = null; }
   controls.update(); renderer.render(scene, camera);
 });
-$('#loader').style.opacity = 0; setTimeout(() => $('#loader').remove(), 700);
+bootLogo.finish();
 window.__hv = { chars, lib, scene, camera, controls, HL, social, startSocial, render, C };

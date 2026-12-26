@@ -134,29 +134,15 @@ textarea{width:100%;height:120px;background:var(--field);color:var(--ink);border
 .mag-sheet{position:absolute;inset:0;background:#f4f4f2;color:#141414;transition:transform .42s cubic-bezier(.32,.72,0,1);will-change:transform;box-shadow:0 0 44px rgba(0,0,0,.2)}
 .mag-cover{background:linear-gradient(100deg,#c7c7c5 0%,#ececea 42%,#f7f7f5 100%);touch-action:none}
 .mag-text{background:#f7f7f5}
-.mag-side{position:absolute;left:22px;top:32%;z-index:3;max-width:170px}
-.mag-no{font-family:Georgia,'Times New Roman',serif;font-size:58px;line-height:1;font-weight:700;color:#a98a5b}
-.mag-side-t{margin:8px 0 0;font-size:12px;line-height:1.5;color:#3d3d3a}
 .mag-text{overflow:hidden;touch-action:none}
-.mag-mast{position:absolute;top:4px;left:0;right:0;text-align:center;font-size:clamp(52px,14.5vw,104px);font-family:Georgia,'Times New Roman',serif;font-weight:700;letter-spacing:.01em;line-height:1.05;text-transform:uppercase;color:#141414;z-index:1;pointer-events:none}
-.mag-headwrap{position:absolute;left:22px;bottom:70px;z-index:3;max-width:74%}
-.mag-headline{margin:0;font-family:Georgia,'Times New Roman',serif;font-size:clamp(36px,9.5vw,66px);line-height:1.02;font-weight:700;color:#a98a5b}
-.mag-rule{width:56px;height:4px;background:#a98a5b;margin:20px 0 16px}
+.mag-headwrap{position:absolute;left:26px;top:50%;transform:translateY(-50%);z-index:3;max-width:58%}
+.mag-headline{margin:0;font-family:Georgia,'Times New Roman',serif;font-size:clamp(36px,9.5vw,66px);line-height:1.02;font-weight:700;color:var(--mag1,#31506e)}
 .mag-person{position:absolute;right:0;bottom:0;height:min(88%,800px);max-width:92vw;object-fit:contain;opacity:0;transition:opacity .45s;pointer-events:none;z-index:2}
 .mag-person[src]{opacity:1}
-.mag-foot{position:absolute;left:22px;right:22px;bottom:0;padding:12px 0 16px;display:flex;align-items:center;gap:18px;z-index:4}
-.mag-count{font-size:10.5px;font-weight:700;letter-spacing:.22em;color:#141414}
-.mag-hint{margin-left:auto;font-size:10px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#8a8a86;text-align:right}
 .mag-textin{max-width:600px;margin:0 auto;padding:36px 24px 48px}
 .mag-paras p{font-size:15px;line-height:1.68;color:#232320;margin:0 0 15px}
 .mag-close{position:absolute;top:12px;right:12px;width:36px;height:36px;border-radius:50%;border:1.5px solid #141414;background:rgba(255,255,255,.65);color:#141414;font-size:18px;line-height:1;cursor:pointer;z-index:999;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
-.mag-in{animation:magIn .4s cubic-bezier(.32,.72,0,1) both}
-@keyframes magIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.mag-ground{position:absolute;right:4%;bottom:5%;width:min(340px,70vw);height:40px;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.28),transparent);z-index:1;pointer-events:none}
-.mag-count:before{content:'';display:inline-block;width:22px;height:4px;background:#a98a5b;margin-right:10px;vertical-align:middle}
-.mag-side-r{position:absolute;right:22px;top:38%;z-index:3;text-align:right;max-width:170px}
-.mag-side-b{font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;line-height:1.4;color:#141414}
-@media (max-width:820px){.mag-person{height:82%;right:-4%}.mag-hint{display:none}}
+@media (max-width:820px){.mag-person{height:82%;right:-6%}.mag-headwrap{max-width:64%}}
 #collapse{display:none}
 @media (max-width:820px){
   :root{--pw:100vw}

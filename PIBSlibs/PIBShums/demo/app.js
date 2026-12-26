@@ -262,7 +262,7 @@ function tabSkin() {
   const sk = (label, key, max = 1) => slider(label, () => k[key], v => set(key, v), 0, max);
   n.push(el('h3', {}, 'Тон кожи'), swatches(lib.catalog.tones.map(t => [t.id, TONE_HEX[t.id] || '#ccc']), id => s.tone === id, id => { s.tone = id; commit(); }), slider('Яркость', () => s.skinBright, v => { s.skinBright = v; commit(); }, .6, 1.1));
   n.push(el('h3', {}, 'Смесь происхождения')); for (const [kk, l] of [['african', 'Африканское'], ['asian', 'Азиатское'], ['caucasian', 'Европейское']]) n.push(slider(l, () => s[kk], v => { s[kk] = v; commit(); }));
-  n.push(det('Веснушки и родинки', true, sk('Веснушки', 'frackles'.replace('ck', 'ck') && 'freckles'), el('div', { class: 'sws', style: 'margin:4px 0' }, ['#9a5a36', '#b8764a', '#7a4630', '#c68a5e'].map(c => el('button', { style: `background:${c}`, class: k.frecklesTone === c ? 'on' : '', onclick: () => { set('frecklesTone', c); render(); } }))), slider('Родинки (шт.)', () => (s.moleList || []).length, v => setMoles(Math.round(v)), 0, 24, 1, v => v | 0)));
+  n.push(det('Веснушки и родинки', true, sk('Веснушки', 'frackles'.replace('ck', 'ck') && 'freckles'), el('div', { class: 'sws', style: 'margin:4px 0' }, ['#9a5a36', '#b8764a', '#7a4630', '#c68a5e'].map(c => el('button', { style: `background:${c}`, class: k.frecklesTone === c ? 'on' : '', onclick: () => { set('frecklesTone', c); render(); } }))), slider('Родинки случайно (шт.)', () => (s.moleList || []).length, v => setMoles(Math.round(v)), 0, 24, 1, v => v | 0), slider('Размер своей родинки', () => (moleSelCh === C() && moleSel >= 0 && (C().state.userMoles || [])[moleSel]) ? C().state.userMoles[moleSel].r : (k.moleSize || 1), v => { k.moleSize = v; const c = C(); if (moleSelCh === c && moleSel >= 0 && (c.state.userMoles || [])[moleSel]) c.state.userMoles[moleSel].r = v; c.paintDirty = true; }, 0.3, 3, 0.1, v => '×' + (+v).toFixed(1)), el('p', { class: 'note' }, 'Своих родинок: ' + ((s.userMoles || []).length) + '. Инструмент «Родинка» внизу экрана: клик по телу ставит новую, клик по уже своей — выбирает её (можно тянуть, чтобы двигать; размер — ползунок выше).'), el('div', { style: 'display:flex;gap:6px;margin-top:4px' }, el('button', { class: 'btn sm', onclick: () => { const c = C(), U = c.state.userMoles || []; if (moleSelCh === c && moleSel >= 0 && U[moleSel]) { U.splice(moleSel, 1); moleSel = -1; } else U.pop(); c.paintDirty = true; render(); } }, ic('undo-2', 'Убрать последнюю')), el('button', { class: 'btn sm', onclick: () => { const c = C(); c.state.userMoles = []; moleSel = -1; moleSelCh = null; c.paintDirty = true; render(); } }, ic('trash-2', 'Очистить свои')))));
   n.push(det('Румянец', true, sk('Щёки', 'blushCheeks'), sk('Нос и уши', 'blushNose'), sk('Тело: ягодицы, живот, колени, ступни', 'blushBody'), swatches([['#e0606a', '#e0606a'], ['#d9737a', '#d9737a'], ['#c9505a', '#c9505a'], ['#e89a8a', '#e89a8a'], ['#a8455a', '#a8455a']], c => k.blushColor === c, c => set('blushColor', c))));
   n.push(det('Пот, щетина, волосы на теле', false, sk('Пот / блеск', 'sweat'), sk('Щетина', 'stubble'), sk('Волосы на теле', 'bodyHair'), swatches([['#2a1c14', '#2a1c14'], ['#5a3a22', '#5a3a22'], ['#0f0b09', '#0f0b09'], ['#8a6a44', '#8a6a44'], ['#8a8680', '#8a8680']], c => k.hairTone === c, c => set('hairTone', c))));
   n.push(det('Макияж', false, sk('Помада', 'lips'), swatches([['#b0384a', '#b0384a'], ['#7c1f2c', '#7c1f2c'], ['#d9737a', '#d9737a'], ['#c0602c', '#c0602c'], ['#4a1a2a', '#4a1a2a'], ['#d49a9a', '#d49a9a']], c => k.lipColor === c, c => set('lipColor', c)), sk('Тени', 'eyeshadow'), swatches([['#7a4a6a', '#7a4a6a'], ['#3a4a7a', '#3a4a7a'], ['#8a6a44', '#8a6a44'], ['#2a2a2e', '#2a2a2e'], ['#5a8a7a', '#5a8a7a']], c => k.eyeshadowColor === c, c => set('eyeshadowColor', c))));
@@ -321,7 +321,7 @@ function tabAcc() {
   n.push(el('h3', {}, 'Лак'), swatches(['#b0203a', '#e8c4c8', '#141416', '#f1ede8', '#3a4a8a', '#2c6a4a', '#8a4ab0', '#d4a020'].map(c => [c, c]), c => s.nailColor === c, c => { s.nailColor = c; s.toeColor = c; commit(); }));
   return n;
 }
-let tatSel = null, tatPending = null;
+let tatSel = null, tatPending = null, moleSel = -1, moleSelCh = null;
 function tabTat() {
   const s = S(), n = []; n.push(el('p', { class: 'note' }, 'Выберите рисунок и коснитесь тела — он «приклеится» к поверхности и подстроится под форму. Перетаскивайте по телу, меняйте размер и поворот.'));
   const g = el('div', { class: 'grid g4' }); Object.keys(TATS).forEach(id => { const cv = tatCanvas(id, 140, '#1c1a24'); cv.style.cssText = 'background:#ecdccf;border-radius:8px;width:100%;aspect-ratio:1'; g.append(el('button', { class: 'card', style: 'padding:3px', title: TAT_LABEL[id], onclick: () => { tatPending = id; setTool('tattoo'); render(); } }, cv)); }); n.push(g);
@@ -355,8 +355,8 @@ function tabInter() {
 }
 let tool = 'orbit';
 const tbar = $('#toolBar');
-function setTool(t) { tool = social.tool = t; [...tbar.children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); canvas.style.cursor = t === 'orbit' ? '' : t === 'hit' ? 'crosshair' : t === 'tattoo' ? 'copy' : 'grab'; if (tab === 'inter' || tab === 'tat') render(); }
-for (const [t, i, l] of [['orbit', 'mouse-pointer-2', 'Камера'], ['hit', 'hand-metal', 'Бить'], ['touch', 'hand', 'Трогать'], ['tattoo', 'pen-tool', 'Тату']]) tbar.append(el('button', { 'data-t': t, onclick: () => setTool(t) }, ic(i, l)));
+function setTool(t) { tool = social.tool = t; [...tbar.children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); canvas.style.cursor = t === 'orbit' ? '' : t === 'hit' ? 'crosshair' : t === 'tattoo' || t === 'mole' ? 'copy' : 'grab'; if (tab === 'inter' || tab === 'tat') render(); }
+for (const [t, i, l] of [['orbit', 'mouse-pointer-2', 'Камера'], ['hit', 'hand-metal', 'Бить'], ['touch', 'hand', 'Трогать'], ['tattoo', 'pen-tool', 'Тату'], ['mole', 'circle-dot', 'Родинка']]) tbar.append(el('button', { 'data-t': t, onclick: () => setTool(t) }, ic(i, l)));
 function download(blob, name) { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 async function libraryBundleText() { return await (await fetch(new URL('../human-library.js', import.meta.url))).text(); }
 async function pageHtml() { const r = await fetch(location.href); return await r.text(); }
@@ -389,7 +389,7 @@ function ownerOf(o) { while (o) { const c = chars.find(x => x.group === o); if (
 function pick(ev, bodyOnly) { const r = canvas.getBoundingClientRect(); ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera); const h = ray.intersectObjects(targets(bodyOnly), false); return h[0] || null; }
 canvas.addEventListener('pointerdown', ev => {
   if (tool === 'orbit' || ev.button !== 0) return;
-  const h = pick(ev, tool === 'tattoo'); if (!h) return; const ch = ownerOf(h.object); if (!ch) return;
+  const h = pick(ev, tool === 'tattoo' || tool === 'mole'); if (!h) return; const ch = ownerOf(h.object); if (!ch) return;
   const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new V3(0, 0, 1);
   controls.enabled = false; canvas.setPointerCapture(ev.pointerId);
   if (tool === 'hit') { ch.hit(h.point, n, 1 + (ev.pressure > .6 ? .4 : 0)); drag = { kind: 'hit' }; }
@@ -400,11 +400,21 @@ canvas.addEventListener('pointerdown', ev => {
     else if (tatSel !== null && ch.state.tattoos[tatSel]) Object.assign(ch.state.tattoos[tatSel], a);
     ch.paintDirty = true; drag = { kind: 'tattoo', ch };
   }
+  else if (tool === 'mole') {
+    if (h.object !== ch.avatar.body) return; cur = chars.indexOf(ch);
+    const UM = ch.state.userMoles || (ch.state.userMoles = []), rect = canvas.getBoundingClientRect();
+    let found = -1;
+    UM.forEach((m, i) => { const w = ch.userMoleWorld(m).project(camera); if (w.z < 1 && Math.hypot((w.x * .5 + .5) * rect.width + rect.left - ev.clientX, (-w.y * .5 + .5) * rect.height + rect.top - ev.clientY) < 26) found = i; });
+    if (found >= 0) moleSel = found;
+    else { const a = ch.tattooAnchorFromHit(h); if (!a) { controls.enabled = true; return; } UM.push({ tri: a.tri, bary: a.bary, r: ch.state.skin.moleSize || 1 }); moleSel = UM.length - 1; }
+    moleSelCh = ch; ch.paintDirty = true; drag = { kind: 'mole', ch }; if (tab === 'skin') render();
+  }
 });
 canvas.addEventListener('pointermove', ev => {
   if (!drag) return; const r = canvas.getBoundingClientRect(); ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera);
   if (drag.kind === 'touch') { const p = new V3(); if (ray.ray.intersectPlane(drag.plane, p)) drag.ch.grabMove(p); }
   else if (drag.kind === 'tattoo') { const h = pick(ev, true); if (h && h.object === drag.ch.avatar.body && tatSel !== null) { const a = drag.ch.tattooAnchorFromHit(h); if (a) { Object.assign(drag.ch.state.tattoos[tatSel], a); drag.ch.paintDirty = true; } } }
+  else if (drag.kind === 'mole') { const h = pick(ev, true); if (h && h.object === drag.ch.avatar.body && moleSelCh === drag.ch && moleSel >= 0 && (drag.ch.state.userMoles || [])[moleSel]) { const a = drag.ch.tattooAnchorFromHit(h); if (a) { Object.assign(drag.ch.state.userMoles[moleSel], a); drag.ch.paintDirty = true; } } }
 });
 const endDrag = () => { if (!drag) return; if (drag.kind === 'touch') drag.ch.grabEnd(); drag = null; controls.enabled = true; };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);

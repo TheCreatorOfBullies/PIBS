@@ -361,20 +361,26 @@ export class Character {
   }
   _computeLandmarks() {
     const s = this.s, sx = this.sx, F = this.F, idx = this.idx, L = {};
-    const hb = this.rpos[idx.Head].y, hl = Math.max(0.15, this.height - hb); L.hb = hb; L.hl = hl;
+    const posH = this._vp();
+    let crownY = -1e9, chinY = 1e9;
+    for (let v = 1; v < posH.length; v += 3) if (posH[v] > crownY) crownY = posH[v];
+    for (let v = 0; v < posH.length; v += 3) { const px = posH[v], py = posH[v + 1]; if (Math.abs(px) < 0.025 * s && posH[v + 2] * F > 0.1 * s && py > crownY - 0.3 * s && py < chinY) chinY = py; }
+    let hb = this.rpos[idx.Head].y, hl = Math.max(0.15, this.height - hb);
+    if (chinY < 1e8 && crownY > chinY) { hb = chinY; hl = Math.min(0.3 * s, Math.max(0.14 * s, crownY - chinY)); }
+    L.hb = hb; L.hl = hl;
     const at = (f) => hb + f * hl, band = 0.011 * s;
-    const nose = this._surf(0, at(0.26), true, 0.012 * s, 0); L.noseTip = nose;
+    const nose = this._surf(0, at(0.34), true, 0.012 * s, 0); L.noseTip = nose;
     L.nostril = [1, -1].map(sd => { const p = this._surf(sx * sd * 0.017 * s, nose.y - 0.006 * s, true, band * .8); p.x = sx * sd * (Math.abs(p.x) + .002 * s) ; p.z -= .004 * s * F; return p; });
     L.septum = new V3(0, nose.y - 0.014 * s, nose.z - 0.012 * s * F);
-    L.lipLow = this._surf(0, at(0.345), true, band * .8); L.lipUp = this._surf(0, at(0.43), true, band * .8);
-    L.lipSide = [1, -1].map(sd => this._surf(sx * sd * 0.013 * s, at(0.35), true, band * .7));
-    L.mouthC = this._surf(0, at(0.395), true, band * .8);
-    L.mouthCorner = [1, -1].map(sd => this._surf(sx * sd * 0.027 * s, at(0.395), true, band));
-    L.brow = [1, -1].map(sd => this._surf(sx * sd * 0.034 * s, at(0.80), true, band));
-    L.eye = [1, -1].map(sd => this._surf(sx * sd * 0.031 * s, at(0.685), true, band));
-    L.cheek = [1, -1].map(sd => this._surf(sx * sd * 0.05 * s, at(0.50), true, band * 1.5));
-    L.chin = this._surf(0, at(0.07), true, band);
-    L.forehead = this._surf(0, at(0.86), true, band);
+    L.lipLow = this._surf(0, at(0.16), true, band * .8); L.lipUp = this._surf(0, at(0.28), true, band * .8);
+    L.lipSide = [1, -1].map(sd => this._surf(sx * sd * 0.013 * s, at(0.18), true, band * .7));
+    L.mouthC = this._surf(0, at(0.22), true, band * .8);
+    L.mouthCorner = [1, -1].map(sd => this._surf(sx * sd * 0.027 * s, at(0.22), true, band));
+    L.brow = [1, -1].map(sd => this._surf(sx * sd * 0.034 * s, at(0.52), true, band));
+    L.eye = [1, -1].map(sd => this._surf(sx * sd * 0.031 * s, at(0.42), true, band));
+    L.cheek = [1, -1].map(sd => this._surf(sx * sd * 0.052 * s, at(0.39), true, band * 1.5));
+    L.chin = this._surf(0, at(0.05), true, band);
+    L.forehead = this._surf(0, at(0.72), true, band);
     
     const pos = this._vp(); L.ear = [];
     for (const sd of [1, -1]) {
@@ -549,8 +555,20 @@ export class Character {
     if (k.blushBody > 0.01) {
       const q = k.blushBody * .42;
       add(L.glute[0], L.glute[0], 0.085 * s, bc, q, 0); add(L.glute[1], L.glute[1], 0.085 * s, bc, q, 0);
-      add(L.belly, L.belly, 0.09 * s, bc, q * .8, 0);
-      for (const sd of ['Left', 'Right']) { const f = this.rpos[idx[sd + 'Foot']]; add(new V3(f.x, 0.012 * s, f.z + 0.04 * s * F), new V3(f.x, 0.012 * s, f.z + 0.1 * s * F), 0.05 * s, bc, q * 1.3, 0); const kn = this.rpos[idx[sd + 'Leg']]; add(kn, kn, 0.04 * s, bc, q * .9, 0); const el = this.rpos[idx[sd + 'ForeArm']]; add(el, el, 0.035 * s, bc, q * .8, 0); const sh = this.rpos[idx[sd + 'Arm']]; add(sh, sh, 0.05 * s, bc, q * .5, 0); }
+      add(this._surf(0, L.navel.y - 0.035 * s, true, 0.02 * s), this._surf(0, L.navel.y + 0.055 * s, true, 0.02 * s), 0.075 * s, bc, q * .8, 0);
+      for (const sd of ['Left', 'Right']) {
+        const f = this.rpos[idx[sd + 'Foot']], pos = this._vp(), cand = [];
+        for (let v = 0; v < pos.length; v += 3) { const px = pos[v], py = pos[v + 1], pz = pos[v + 2]; if (Math.abs(px - f.x) > 0.062 * s || py > f.y - 0.012 * s) continue; const zf = (pz - f.z) * F; if (zf < -0.09 * s || zf > 0.26 * s) continue; cand.push([px, py, pz, zf]); }
+        if (cand.length >= 12) {
+          let z0 = 1e9, z1 = -1e9; for (const c of cand) { z0 = Math.min(z0, c[3]); z1 = Math.max(z1, c[3]); }
+          const seg = (a, b) => { const sel = cand.filter(c => c[3] >= a && c[3] <= b).sort((p, q2) => p[1] - q2[1]).slice(0, 6); if (!sel.length) return null; const cc = new V3(); for (const p of sel) cc.add(new V3(p[0], p[1], p[2])); cc.multiplyScalar(1 / sel.length); cc.y -= 0.004 * s; return cc; };
+          const w = z1 - z0, ph = seg(z0, z0 + w / 3), pm = seg(z0 + w / 3, z0 + 2 * w / 3), pt = seg(z0 + 2 * w / 3, z1 + 1e-6);
+          if (ph) add(ph, ph, 0.042 * s, bc, q * .85, 0);
+          if (pm) add(pm, pm, 0.05 * s, bc, q * 1.3, 0);
+          if (pt) add(pt, pt, 0.04 * s, bc, q * .95, 0);
+        } else add(new V3(f.x, 0.012 * s, f.z + 0.04 * s * F), new V3(f.x, 0.012 * s, f.z + 0.1 * s * F), 0.05 * s, bc, q * 1.3, 0);
+        const kn = this.rpos[idx[sd + 'Leg']]; add(kn, kn, 0.04 * s, bc, q * .9, 0); const el = this.rpos[idx[sd + 'ForeArm']]; add(el, el, 0.035 * s, bc, q * .8, 0); const sh = this.rpos[idx[sd + 'Arm']]; add(sh, sh, 0.05 * s, bc, q * .5, 0);
+      }
     }
     if (k.lips > 0.01) { const lc = hex(k.lipColor); add(L.mouthCorner[0].clone().multiplyScalar(0.8).add(L.mouthC.clone().multiplyScalar(.2)), L.mouthCorner[1].clone().multiplyScalar(0.8).add(L.mouthC.clone().multiplyScalar(.2)), 0.0105 * s, lc, k.lips * .85, 4); }
     if (k.eyeshadow > 0.01) { const ec = hex(k.eyeshadowColor); for (let sd = 0; sd < 2; sd++) { const e = L.eye[sd]; add(e.clone().add(new V3(0, .008 * s, 0)), e.clone().add(new V3(this.sx * (sd ? -1 : 1) * .014 * s, .012 * s, 0)), 0.013 * s, ec, k.eyeshadow * .6, 0); } }
@@ -577,7 +595,8 @@ export class Character {
   bakePaint() {
     const rdr = Character.renderer; if (!rdr || !this.ready) return;
     const list = this._paintList(), st = this.state, tats = st.tattoos.filter(t => t.tri && Character.tattooTex && Character.tattooTex(t.id)), moles = st.moleList || [];
-    const have = list.length || tats.length || moles.length;
+    const upos = (st.userMoles || []).filter(m => m && m.tri && m.bary).map(m => { const g = this.avatar.body.geometry.attributes.position, p = new V3(); for (let k = 0; k < 3; k++) p.addScaledVector(new V3().fromBufferAttribute(g, m.tri[k]), m.bary[k]); return { p, r: m.r || 1 }; });
+    const have = list.length || tats.length || moles.length || upos.length;
     if (!have) { this.UB.uOver.value = this.sweatTex = this.overTex = this._empty || (this._empty = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })()); this.UB.uSweat.value = this.UB.uOver.value; this.paintDirty = false; this._bakeErr = null; return; }
     const B = Character._bake || (Character._bake = Character._initBake());
     const size = Character.bakeSize || 2048;
@@ -587,8 +606,9 @@ export class Character {
     const M = B.blob, U = M.uniforms; const N = 36;
     for (let i = 0; i < N; i++) { const b = list[i]; if (b) { U.uA.value[i].copy(b.A); U.uB.value[i].copy(b.B); U.uC.value[i].set(...b.col); U.uQ.value[i].set(b.r, b.a, b.mode, b.d); } else U.uQ.value[i].set(1, 0, 0, 0); }
     U.uCount.value = list.length;
-    const ml = moles.slice(0, 32); for (let i = 0; i < 32; i++) { const v = ml[i]; const p = v !== undefined ? this.restPos(v.i, new V3()) : null; if (p) U.uMole.value[i].set(p.x, p.y, p.z, (v.r || 1) * 0.0022 * this.s); else U.uMole.value[i].set(0, 0, 0, 0); }
-    U.uMoleN.value = ml.length;
+    const mall = upos.concat(moles.map(v => ({ p: this.restPos(v.i, new V3()), r: v.r || 1 })));
+    for (let i = 0; i < 32; i++) { const m = mall[i]; if (m && m.p) U.uMole.value[i].set(m.p.x, m.p.y, m.p.z, m.r * 0.0022 * this.s); else U.uMole.value[i].set(0, 0, 0, 0); }
+    U.uMoleN.value = Math.min(32, mall.length);
     const old = rdr.getRenderTarget(), oc = rdr.getClearColor(new THREE.Color()), oa = rdr.getClearAlpha(), oAuto = rdr.autoClear, ost = rdr.shadowMap.autoUpdate;
     rdr.shadowMap.autoUpdate = false; rdr.autoClear = false; rdr.setClearColor(0x000000, 0);
     const progSeen = new Set(rdr.info.programs);
@@ -653,6 +673,7 @@ export class Character {
     const bar = new V3(); THREE.Triangle.getBarycoord(lp, sa, sb, sc, bar);
     return { tri: [a, b, c], bary: [bar.x, bar.y, bar.z] };
   }
+  userMoleWorld(m) { const p = new V3(); for (let k = 0; k < 3; k++) p.addScaledVector(this._skinnedVertex(m.tri[k]), m.bary[k]); return this.avatar.body.localToWorld(p); }
   _skinnedVertex(i) { const m = this.avatar.body; const v = new V3().fromBufferAttribute(m.geometry.attributes.position, i); m.applyBoneTransform(i, v); return v; }
 
 

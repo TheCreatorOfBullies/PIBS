@@ -73,18 +73,30 @@ const statusEl = $('#status');
 const setBusy = b => { statusEl.classList.toggle('busy', b); statusEl.lastElementChild.textContent = b ? 'обновление…' : 'готов'; };
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); statusEl.lastElementChild.textContent = 'рендер потерян, восстанавливаю…'; setTimeout(() => { try { renderer.forceContextRestore(); } catch (err) {} }, 700); });
 canvas.addEventListener('webglcontextrestored', () => { for (const c of chars) c.paintDirty = true; statusEl.lastElementChild.textContent = 'готов'; });
+const awaitB = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => { const t = setTimeout(r, ms); if (t && t.unref) t.unref(); })]);
+let _spawning = false;
 async function addChar(sex = 'm', race = 'european', build = 'slim') {
-  for (const c of chars) { try { await c._p; } catch (e) {} }
-  const ch = new Character(lib); scene.add(ch.group); ch.onBusy = b => setBusy(chars.some(c => c._busy)); ch.onChange = () => { ch._thumbSig = null; };
-  await ch.loadState(HL.makeState(sex, race, build)); chars.push(ch); layoutChars(); await playByName(ch, defaultIdle(ch)); return ch;
+  if (_spawning) return chars[chars.length - 1];
+  _spawning = true;
+  try {
+    const ch = new Character(lib); scene.add(ch.group); ch.onBusy = b => setBusy(chars.some(c => c._busy)); ch.onChange = () => { ch._thumbSig = null; };
+    chars.push(ch); layoutChars();
+    await awaitB(ch.loadState(HL.makeState(sex, race, build)), 12000);
+    playByName(ch, defaultIdle(ch)).catch(() => {});
+    return ch;
+  } catch (e) { console.warn('addChar', e); return chars[chars.length - 1]; }
+  finally { _spawning = false; }
 }
 function layoutChars() { chars.forEach((c, i) => { const x = chars.length === 1 ? 0 : (i === 0 ? -.55 : .55); if (!social.mode) { c.group.position.x = x; c.group.position.z = 0; c.group.quaternion.identity(); } }); }
 const sexOf = ch => (ch.state.gender < .5 ? 'f' : 'm');
 const defaultIdle = ch => (sexOf(ch) === 'f' ? 'F_Standing_Idle_001' : 'M_Standing_Idle_001');
 async function playByName(ch, name, opts = {}) {
   ch.animName = name;
-  try { const clip = await HL.loadMocap(sexOf(ch) === 'f' ? 'feminine' : 'masculine', name); if (ch.animName !== name) return; ch.setAnimation('clip', { clip, force: true, keepIK: opts.keepIK }); }
-  catch (e) { console.warn('clip', name, e); ch.setAnimation('idle', { force: true }); }
+  try {
+    const clip = await Promise.race([HL.loadMocap(sexOf(ch) === 'f' ? 'feminine' : 'masculine', name), new Promise((_, rej) => { const t = setTimeout(() => rej(new Error('clip load timeout')), 6000); if (t && t.unref) t.unref(); })]);
+    if (ch.animName !== name) return; ch.setAnimation('clip', { clip, force: true, keepIK: opts.keepIK });
+  }
+  catch (e) { console.warn('clip', name, e); try { ch.setAnimation('idle', { force: true }); } catch (e2) {} }
 }
 setMsg('Сборка первого персонажа…');
 await addChar('m', 'european', 'slim');
@@ -131,8 +143,9 @@ focus('full'); tween.t = 1;
 const whenVisible = (node, fn) => { if (!('IntersectionObserver' in window)) return fn(); const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); fn(); } }, { rootMargin: '120px' }); io.observe(node); };
  
 const thumbCache = new Map(), thumbQ = []; let thumbBusy = false;
-const prevScene = new THREE.Scene(); prevScene.add(new THREE.HemisphereLight(0xffffff, 0x998877, 1.6)); const pl = new THREE.DirectionalLight(0xffffff, 2.2); pl.position.set(1, 2, 3); prevScene.add(pl); prevScene.environment = scene.environment;
-const prevRT = new THREE.WebGLRenderTarget(200, 240, { samples: 4 });
+function matchLights(sc) { const k = new THREE.DirectionalLight(0xfff0e4, 2.5); k.position.set(2.2, 3.6, 3.4); const fl = new THREE.DirectionalLight(0xdbe6ff, 0.7); fl.position.set(-3, 1.8, 2); const rm = new THREE.DirectionalLight(0xffe0cc, 1.3); rm.position.set(-1.5, 2.6, -3.2); sc.add(k, fl, rm, new THREE.HemisphereLight(0xffffff, 0xcdb7a8, 0.35)); sc.environment = scene.environment; sc.environmentIntensity = 0.55; }
+const prevScene = new THREE.Scene(); matchLights(prevScene);
+const prevRT = new THREE.WebGLRenderTarget(200, 200, { samples: 4 });
 function shapedBase(sexF) {
   const E = lib.engine, pkg = lib.pkg, d = {}; for (const s of E.DETAIL_SLIDERS) d[s.id] = 0;
   const cfg = { gender: sexF ? 0 : 1, age: .1, muscle: sexF ? .45 : .55, weight: .4, height: .5, proportions: sexF ? .75 : .6, cupSize: .55, firmness: .7, african: 0, asian: 0, caucasian: 1, detail: d };
@@ -156,10 +169,10 @@ async function makeThumb(item, sex) {
     if (item.tint && !tex) m.color.setRGB(...p.color); const mesh = new THREE.Mesh(g, m); grp.add(mesh); box.expandByObject(mesh);
   }
   for (const o of grp.children) { const t = o.material.map; if (t && t.image && t.image.decode) { try { await t.image.decode(); t.needsUpdate = true; } catch (e) {} } }
-  const c = box.getCenter(new V3()), sz = box.getSize(new V3()), h = Math.max(sz.y, sz.x * 1.15, .05) * 1.12; const cam = new THREE.OrthographicCamera(-h * .4167, h * .4167, h / 2, -h / 2, .01, 10); cam.position.set(c.x, c.y, 3); cam.lookAt(c.x, c.y, 0);
+  const c = box.getCenter(new V3()), sz = box.getSize(new V3()), h = Math.max(sz.y, sz.x * 1.15, .05) * 1.12; const cam = new THREE.OrthographicCamera(-h / 2, h / 2, h / 2, -h / 2, .01, 10); cam.position.set(c.x, c.y, 3); cam.lookAt(c.x, c.y, 0);
   prevScene.add(grp); const old = renderer.getRenderTarget(); const oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(); renderer.setRenderTarget(prevRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(prevScene, cam); renderer.setClearColor(oc, oa);
-  const buf = new Uint8Array(200 * 240 * 4); renderer.readRenderTargetPixels(prevRT, 0, 0, 200, 240, buf); renderer.setRenderTarget(old); prevScene.remove(grp); grp.traverse(o => { o.geometry && o.geometry.dispose(); });
-  const cv = document.createElement('canvas'); cv.width = 200; cv.height = 240; const g2 = cv.getContext('2d'), id = g2.createImageData(200, 240); for (let y = 0; y < 240; y++) id.data.set(buf.subarray((239 - y) * 800, (240 - y) * 800), y * 800); g2.putImageData(id, 0, 0); return cv.toDataURL('image/png');
+  const buf = new Uint8Array(200 * 200 * 4); renderer.readRenderTargetPixels(prevRT, 0, 0, 200, 200, buf); renderer.setRenderTarget(old); prevScene.remove(grp); grp.traverse(o => { o.geometry && o.geometry.dispose(); });
+  const cv = document.createElement('canvas'); cv.width = 200; cv.height = 200; const g2 = cv.getContext('2d'), id = g2.createImageData(200, 200); for (let y = 0; y < 200; y++) id.data.set(buf.subarray((199 - y) * 800, (200 - y) * 800), y * 800); g2.putImageData(id, 0, 0); return cv.toDataURL('image/png');
 }
 function thumbFor(item, sex) { const k = item.id + (sex || ''); if (thumbCache.has(k)) return thumbCache.get(k); const p = new Promise(res => { thumbQ.push([item, sex, res]); pump(); }); thumbCache.set(k, p); return p; }
 async function pump() { if (thumbBusy) return; thumbBusy = true; while (thumbQ.length) { const [it, sx, res] = thumbQ.shift(); try { res(await makeThumb(it, sx)); } catch (e) { console.warn('thumb', e); res(null); } await new Promise(r => setTimeout(r, 8)); } thumbBusy = false; }
@@ -169,7 +182,7 @@ function thumbEl(item, on, pick, sex) {
 }
 
  
-let pv = null; const pvScene = new THREE.Scene(); pvScene.add(new THREE.HemisphereLight(0xffffff, 0xaa9988, 1.2)); const pvl = new THREE.DirectionalLight(0xffffff, 2.4); pvl.position.set(1, 2, 3); pvScene.add(pvl); pvScene.environment = scene.environment;
+let pv = null; const pvScene = new THREE.Scene(); matchLights(pvScene);
 const pvRT = new THREE.WebGLRenderTarget(200, 200, { samples: 4 }); const pvCache = new Map(), pvQ = []; let pvBusy = false;
 async function pvRender(sig, st, frame) {
   if (!pv) { pv = new Character(lib); pv._lite = true; pv.group.position.set(0, 0, 0); pvScene.add(pv.group); pv.setAnimation('base'); }
@@ -178,9 +191,9 @@ async function pvRender(sig, st, frame) {
   if (frame === 'face') { tg = c.headCenter().add(new V3(0, .0, 0)); dist = .55 * s; } else if (frame === 'navel') { tg = c.group.localToWorld(c.LMK.navel.clone()); dist = .42 * s; } else if (frame === 'chest') { tg = P('Spine2'); dist = .75 * s; } else if (frame === 'torso') { tg = P('Spine1'); dist = 1.0 * s; }
   else if (frame === 'arm') { tg = P('LeftForeArm'); dist = .85 * s; } else if (frame === 'leg') { tg = P('LeftLeg'); dist = 1.2 * s; } else if (frame === 'glute') { tg = P('Hips'); dist = .9 * s; el_ = 0; } else { tg = P('Spine1'); dist = 2.2 * s; }
   const cam = new THREE.PerspectiveCamera(24, 1, .01, 20); const back = frame === 'glute' ? -1 : 1; cam.position.copy(tg).add(new V3(0, 0, dist * back * c.F)); cam.lookAt(tg);
-  const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(); renderer.setRenderTarget(pvRT); renderer.setClearColor(0xe9e9eb, 1); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
+  const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(); renderer.setRenderTarget(pvRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
   const buf = new Uint8Array(200 * 200 * 4); renderer.readRenderTargetPixels(pvRT, 0, 0, 200, 200, buf); renderer.setRenderTarget(old);
-  const cv = document.createElement('canvas'); cv.width = cv.height = 200; const g2 = cv.getContext('2d'), id = g2.createImageData(200, 200); for (let y = 0; y < 200; y++) id.data.set(buf.subarray((199 - y) * 800, (200 - y) * 800), y * 800); g2.putImageData(id, 0, 0); return cv.toDataURL('image/jpeg', .85);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 200; const g2 = cv.getContext('2d'), id = g2.createImageData(200, 200); for (let y = 0; y < 200; y++) id.data.set(buf.subarray((199 - y) * 800, (200 - y) * 800), y * 800); g2.putImageData(id, 0, 0); return cv.toDataURL('image/png');
 }
 function bodySig(ch) { const s = ch.state; return [s.gender.toFixed(1), s.weight.toFixed(1), s.muscle.toFixed(1), s.race, s.tone, s.age.toFixed(1), s.height.toFixed(1)].join('|'); }
 function pvThumb(kind, id, over, frame) {
@@ -242,7 +255,7 @@ function tabChars() {
   const c = C(), s = c.state, n = [];
   n.push(el('h3', {}, ic('users', 'Персонажи')));
   n.push(el('div', { class: 'seg' }, chars.map((x, i) => el('button', { class: 'btn' + (i === cur ? ' on' : ''), onclick: ev => { slideBtn(ev.currentTarget.parentElement, ev.currentTarget); setTimeout(() => { cur = i; render(); focus('full'); }, 170); } }, ic(x.state.sex === 'f' ? 'venus' : 'mars', 'NPC ' + (i + 1))))));
-  if (chars.length < 2) n.push(el('button', { class: 'btn', style: 'width:100%', onclick: async () => { await addChar(s.sex === 'm' ? 'f' : 'm', 'european', 'slim'); cur = 1; render(); focus('full'); } }, ic('user-plus', 'Добавить второго NPC')));
+  if (chars.length < 2) n.push(el('button', { class: 'btn', style: 'width:100%', onclick: () => { addChar(s.sex === 'm' ? 'f' : 'm', 'european', 'slim'); if (chars.length > 1) { cur = chars.length - 1; render(); focus('full'); } } }, ic('user-plus', 'Добавить второго NPC')));
   else n.push(el('button', { class: 'btn', style: 'width:100%', onclick: () => removeChar() }, ic('user-minus', 'Убрать NPC ' + (cur + 1))));
   n.push(el('h3', {}, 'Пол')); n.push(seg([['m', 'Мужчина'], ['f', 'Женщина']], id => s.sex === id, id => load(id, s.race, s.build)));
   n.push(el('h3', {}, 'Происхождение'));
@@ -252,7 +265,7 @@ function tabChars() {
   n.push(el('div', { class: 'grid g2', style: 'margin-top:10px' }, el('button', { class: 'btn', onclick: () => { const rs = Object.keys(HL.RACES), bs = Object.keys(HL.BUILDS); load(Math.random() < .5 ? 'm' : 'f', rs[Math.random() * rs.length | 0], bs[Math.random() * bs.length | 0]); } }, ic('dices', 'Случайный')), el('button', { class: 'btn', onclick: () => focus('full') }, ic('scan', 'Целиком'))));
   return n;
 }
-async function load(sex, race, build) { const c = C(), keep = c.toJSON(); const st = HL.makeState(sex, race, build, keep); if (sex !== keep.sex) { st.wear.uw = sex === 'f' ? 'uw_classic' : 'uw_trunks1'; st.wear.top = null; st.wear.bottom = null; st.hair = null; st.wear.beard = null; } await c.loadState(st); render(); }
+async function load(sex, race, build) { const c = C(), keep = c.toJSON(); const st = HL.makeState(sex, race, build, keep); if (sex !== keep.sex) { st.wear.uw = sex === 'f' ? 'uw_classic' : 'uw_trunks1'; st.wear.top = null; st.wear.bottom = null; st.hair = null; st.wear.beard = null; } await awaitB(c.loadState(st), 12000); render(); }
 function removeChar() { const c = chars.splice(cur, 1)[0]; scene.remove(c.group); cur = 0; social.mode = null; layoutChars(); render(); }
 
 function tabBody() {
@@ -275,7 +288,7 @@ function tabFace() {
     n.push(det(title, open, presetBlock(k), el('div', { style: 'height:6px' }), sl.map(id => dsl(id))));
   }
   const eyeCol = el('div', {}, swatches(cat.eyes.map(id => [id, cat.eyeSwatch[id] || '#654', cat.eyeLabels[id] || id]), id => s.eyes === id, id => { s.eyes = id; commit(); }));
-  const brow = el('div', { class: 'grid g4' }); [{ id: null }, ...cat.eyebrows].forEach((b, i) => brow.append(el('button', { class: 'card thumb' + (s.eyebrows === b.id ? ' on' : ''), style: 'aspect-ratio:2/1', onclick: () => { s.eyebrows = b.id; commit(); render(); } }, b.id ? el('div', { style: `flex:1;background:#efe3da url(${b.tex}) center/200% no-repeat;filter:contrast(1.1)` }) : el('div', { style: 'flex:1' }, '∅'), el('div', { style: 'min-height:0;padding:2px' }, b.id ? i : 'нет'))));
+  const brow = el('div', { class: 'grid g4' }); [{ id: null }, ...cat.eyebrows].forEach((b, i) => brow.append(el('button', { class: 'card thumb' + (s.eyebrows === b.id ? ' on' : ''), style: 'aspect-ratio:2/1', onclick: () => { s.eyebrows = b.id; commit(); render(); } }, b.id ? el('div', { style: `flex:1;background:url(${b.tex}) center/200% no-repeat` }) : el('div', { style: 'flex:1' }, '∅'), el('div', { style: 'min-height:0;padding:2px' }, b.id ? i : 'нет'))));
   const lash = el('div', { class: 'grid g4' }); [{ id: null }, ...cat.eyelashes].forEach((b, i) => lash.append(el('button', { class: 'btn sm' + (s.eyelashes === b.id ? ' on' : ''), onclick: () => { s.eyelashes = b.id; commit(); render(); } }, b.id ? 'Тип ' + i : 'Нет')));
   n.push(det('Цвет глаз, брови, ресницы', false, eyeCol, el('h3', {}, 'Брови'), brow, swatches(cat.hairColors.map(c => [c.color, c.color, c.label]), c => s.eyebrowColor === c, c => { s.eyebrowColor = c; commit(); }), el('h3', {}, 'Ресницы'), lash));
   const mg = el('div', { class: 'grid g4' }); [['neutral', 'Нейтр.'], ['smiling', 'Улыбка'], ['joy', 'Радость'], ['sad', 'Грусть'], ['angry', 'Злость'], ['surprised', 'Удивл.'], ['scared', 'Испуг'], ['thoughtful', 'Думает']].forEach(([m, l]) => mg.append(el('button', { class: 'btn sm', onclick: () => C().setMood(m, .9) }, l)));
@@ -348,7 +361,7 @@ function tabAcc() {
 let tatSel = null, tatPending = null, moleSel = -1, moleSelCh = null;
 function tabTat() {
   const s = S(), n = [];
-  const g = el('div', { class: 'grid g4' }); Object.keys(TATS).forEach(id => { const cv = tatCanvas(id, 140, '#1c1a24'); cv.style.cssText = 'background:#ececef;border-radius:8px;width:100%;aspect-ratio:1'; g.append(el('button', { class: 'card', style: 'padding:3px', title: TAT_LABEL[id], onclick: () => { tatPending = id; setTool('tattoo'); render(); } }, cv)); }); n.push(g);
+  const g = el('div', { class: 'grid g4' }); Object.keys(TATS).forEach(id => { const cv = tatCanvas(id, 140, '#8f8f96'); cv.style.cssText = 'width:100%;aspect-ratio:1;display:block'; g.append(el('button', { class: 'card', style: 'padding:3px', title: TAT_LABEL[id], onclick: () => { tatPending = id; setTool('tattoo'); render(); } }, cv)); }); n.push(g);
   if (tatPending) n.push(el('div', { class: 'chip', style: 'margin-top:8px;background:rgba(232,180,143,.2)' }, ic('mouse-pointer-click', 'Коснитесь тела: ' + TAT_LABEL[tatPending])));
   if (s.tattoos.length) { n.push(el('h3', {}, 'На теле')); const w = el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px' }); s.tattoos.forEach((t, i) => w.append(el('button', { class: 'btn sm' + (tatSel === i ? ' on' : ''), onclick: () => { tatSel = i; setTool('tattoo'); render(); } }, TAT_LABEL[t.id]))); n.push(w);
     const t = s.tattoos[tatSel]; if (t) { n.push(slider('Размер', () => t.size || .08, v => { t.size = v; C().paintDirty = true; }, .02, .3), slider('Поворот', () => t.rot || 0, v => { t.rot = v; C().paintDirty = true; }, -3.14, 3.14), slider('Прозрачность', () => t.alpha === undefined ? .92 : t.alpha, v => { t.alpha = v; C().paintDirty = true; }, .1, 1), el('div', { class: 'grid g2', style: 'margin-top:6px' }, el('button', { class: 'btn', onclick: () => { t.flip = !t.flip; C().paintDirty = true; } }, ic('flip-horizontal', 'Зеркало')), el('button', { class: 'btn', onclick: () => { s.tattoos.splice(tatSel, 1); tatSel = null; C().paintDirty = true; render(); } }, ic('trash-2', 'Удалить'))), swatches(['#1b1a24', '#2a1a3a', '#3a1a1a', '#1a2a3a', '#2a3a1a', '#5a2a3a'].map(c => [c, c]), c => (t.color || '#1b1a24') === c, c => { t.color = c; C().paintDirty = true; })); } }
@@ -367,7 +380,7 @@ function tabAnim() {
  
 function tabInter() {
   const n = [];
-  if (chars.length < 2) { n.push(el('button', { class: 'btn pri', style: 'width:100%', onclick: async () => { await addChar(S().sex === 'm' ? 'f' : 'm', 'european', 'slim'); cur = 1; render(); focus('full'); } }, ic('user-plus', 'Добавить второго NPC'))); return n; }
+  if (chars.length < 2) { n.push(el('button', { class: 'btn pri', style: 'width:100%', onclick: () => { addChar(S().sex === 'm' ? 'f' : 'm', 'european', 'slim'); if (chars.length > 1) { cur = chars.length - 1; render(); focus('full'); } } }, ic('user-plus', 'Добавить второго NPC'))); return n; }
   n.push(slider('Отношения', () => social.rel, v => { social.rel = v; }, -1, 1, .01, v => v < -.3 ? 'враги' : v > .3 ? 'любовь' : 'нейтр.'));
   const g = el('div', { class: 'grid g2', style: 'margin-top:8px' }); ACTS.forEach(([id, l, i]) => g.append(el('button', { class: 'btn' + (social.mode === id ? ' on' : ''), onclick: () => { startSocial(id); render(); } }, ic(i, l)))); n.push(g);
   n.push(el('div', { class: 'grid g2', style: 'margin-top:8px' }, el('button', { class: 'btn' + (social.auto ? ' on' : ''), onclick: () => { social.auto = !social.auto; if (social.auto) social.timer = 0; render(); } }, ic('brain', 'Авто')), el('button', { class: 'btn', onclick: () => { stopSocial(); render(); } }, ic('square', 'Стоп'))));

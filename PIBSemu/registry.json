@@ -1,0 +1,15 @@
+{
+  "projects": [
+    {
+      "name": "Demo",
+      "folder": "demo",
+      "type": "engine-game",
+      "path": "PIBSengine/games/demo",
+      "entry": "index.html",
+      "status": "active",
+      "description": "Engine demo: logo boot, physics, camera",
+      "created": "2026-12-26",
+      "lastRun": "2026-12-26"
+    }
+  ]
+}

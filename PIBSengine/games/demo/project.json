@@ -1,0 +1,7 @@
+{
+  "name": "Demo",
+  "type": "engine-game",
+  "status": "active",
+  "entry": "index.html",
+  "description": "Engine demo: logo boot, physics, camera"
+}

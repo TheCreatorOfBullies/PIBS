@@ -215,12 +215,28 @@ function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want 
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
   { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Первый-', 'человек'], pose: 'M_Standing_Idle_Variations_003', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
-    text: [
-      'Это первая версия редактора. Соберите человека с нуля: тело, лицо, кожу, причёску и одежду — всё на одном экране.',
-      'Начните с «Модели», дальше — «Тело» и «Лицо»: почти всё двигается ползунками, а картинки показывают результат заранее. Родинку можно поставить пальцем прямо на тело — кнопка есть в разделе «Кожа».'
+    added: [
+      'Редактор персонажей: тело, лицо, кожа, волосы, одежда.',
+      'Родинки и татуировки на теле персонажа.',
+      'Пирсинг.',
+      'Второй персонаж на сцене.',
+      'Сцены взаимодействия между персонажами: разговор, рукопожатие, борьба, массаж.',
+      'Библиотека анимаций и поз.',
+      'Тёмная тема интерфейса.',
+      'Журнал обновлений.',
+      'Снимок сцены.',
+      'Экспорт проекта в один HTML-файл.'
+    ],
+    fixed: [
+      'Зависание при добавлении второго персонажа.',
+      'Сбой интерфейса при добавлении второго персонажа.',
+      'Задержки при работе интерфейса.',
+      'Пропажа изменений кожи при перестройке персонажа.',
+      'Выход превью за границы карточек.',
+      'Отображение логотипа при загрузке.'
     ] }
 ];
-const coverRT = new THREE.WebGLRenderTarget(540, 760, { samples: 4 });
+const coverRT = new THREE.WebGLRenderTarget(648, 912, { samples: 4 });
 const coverCache = new Map();
 function coverThumb(issue) {
   if (coverCache.has(issue.v)) return coverCache.get(issue.v);
@@ -238,14 +254,14 @@ function coverThumb(issue) {
           pv.setAnimation('clip', { clip, force: true });
           for (let i = 0; i < 60; i++) pv.update(.016);
         } catch (e) { pv.setAnimation('idle', { force: true }); for (let i = 0; i < 10; i++) pv.update(.016); }
-        const tg = pv.bonePos('Hips').setY(pv.height * 0.72);
-        const cam = new THREE.PerspectiveCamera(26, 540 / 760, .01, 20);
-        cam.position.set(tg.x, tg.y - pv.height * 0.04, tg.z + pv.height * 1.38 * pv.F); cam.lookAt(tg);
+        const tg = pv.bonePos('Hips').setY(pv.height * 0.775);
+        const cam = new THREE.PerspectiveCamera(26, 648 / 912, .01, 20);
+        cam.position.set(tg.x, tg.y - pv.height * 0.03, tg.z + pv.height * 1.20 * pv.F); cam.lookAt(tg);
         const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha();
         renderer.setRenderTarget(coverRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
-        const buf = new Uint8Array(540 * 760 * 4); renderer.readRenderTargetPixels(coverRT, 0, 0, 540, 760, buf); renderer.setRenderTarget(old); pv.group.rotation.y = 0;
-        const cv = document.createElement('canvas'); cv.width = 540; cv.height = 760; const g2 = cv.getContext('2d'), id = g2.createImageData(540, 760);
-        for (let y = 0; y < 760; y++) id.data.set(buf.subarray((759 - y) * 2160, (760 - y) * 2160), y * 2160);
+        const buf = new Uint8Array(648 * 912 * 4); renderer.readRenderTargetPixels(coverRT, 0, 0, 648, 912, buf); renderer.setRenderTarget(old); pv.group.rotation.y = 0;
+        const cv = document.createElement('canvas'); cv.width = 648; cv.height = 912; const g2 = cv.getContext('2d'), id = g2.createImageData(648, 912);
+        for (let y = 0; y < 912; y++) id.data.set(buf.subarray((911 - y) * 2592, (912 - y) * 2592), y * 2592);
         g2.putImageData(id, 0, 0); return cv.toDataURL('image/png');
       } catch (e) { console.warn('cover', e); try { pv.group.rotation.y = 0; } catch (e2) {} return null; }
     };
@@ -284,14 +300,19 @@ function magIssue(step) {
 function magBuildSheets() {
   MAG.forEach((m, i) => {
     const img = el('img', { class: 'mag-person', alt: '' });
-    const head = el('h1', { class: 'mag-headline' }); head.innerHTML = m.cover.join('<br>');
+    const titleWrap = el('div', { class: 'mag-titlewrap' });
+    titleWrap.innerHTML = '<svg viewBox="0 0 1000 150" role="img" aria-label="' + m.cover.join('') + '"><text x="500" y="122" text-anchor="middle" textLength="978" lengthAdjust="spacingAndGlyphs">' + m.cover.join('').toUpperCase() + '</text></svg>';
     const cover = el('div', { class: 'mag-sheet mag-cover' },
-      img,
-      el('div', { class: 'mag-headwrap' }, head));
+      titleWrap,
+      img);
     coverThumb(m).then(u => { if (u) img.src = u; });
     const text = el('div', { class: 'mag-sheet mag-text' },
       el('div', { class: 'mag-textin' },
-        el('div', { class: 'mag-paras' }, m.text.map(t => el('p', {}, t)))));
+        el('div', { class: 'mag-ver' }, m.v),
+        el('h2', {}, 'Добавлено'),
+        el('ul', { class: 'mag-list' }, m.added.map(t => el('li', {}, t))),
+        el('h2', {}, 'Исправлено'),
+        el('ul', { class: 'mag-list' }, m.fixed.map(t => el('li', {}, t)))));
     [cover, text].forEach(sh => sh.style.setProperty('--mag1', m.c1));
     magSheets.push({ el: cover, issue: i, kind: 'cover', img }, { el: text, issue: i, kind: 'text' });
   });

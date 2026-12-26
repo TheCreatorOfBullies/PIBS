@@ -147,7 +147,7 @@ const whenVisible = (node, fn) => { if (!('IntersectionObserver' in window)) ret
 const thumbCache = new Map(), thumbQ = []; let thumbBusy = false;
 function matchLights(sc) { const k = new THREE.DirectionalLight(0xfff0e4, 2.5); k.position.set(2.2, 3.6, 3.4); const fl = new THREE.DirectionalLight(0xdbe6ff, 0.7); fl.position.set(-3, 1.8, 2); const rm = new THREE.DirectionalLight(0xffe0cc, 1.3); rm.position.set(-1.5, 2.6, -3.2); sc.add(k, fl, rm, new THREE.HemisphereLight(0xffffff, 0xcdb7a8, 0.35)); sc.environment = scene.environment; sc.environmentIntensity = 0.55; }
 const prevScene = new THREE.Scene(); matchLights(prevScene);
-const prevRT = new THREE.WebGLRenderTarget(200, 200, { samples: 4 });
+const prevRT = new THREE.WebGLRenderTarget(200, 200, { samples: 4 }); prevRT.texture.colorSpace = THREE.SRGBColorSpace;
 function shapedBase(sexF) {
   const E = lib.engine, pkg = lib.pkg, d = {}; for (const s of E.DETAIL_SLIDERS) d[s.id] = 0;
   const cfg = { gender: sexF ? 0 : 1, age: .1, muscle: sexF ? .45 : .55, weight: .4, height: .5, proportions: sexF ? .75 : .6, cupSize: .55, firmness: .7, african: 0, asian: 0, caucasian: 1, detail: d };
@@ -185,7 +185,7 @@ function thumbEl(item, on, pick, sex) {
 
  
 let pv = null; const pvScene = new THREE.Scene(); matchLights(pvScene);
-const pvRT = new THREE.WebGLRenderTarget(200, 200, { samples: 4 }); const pvCache = new Map(), pvQ = []; let pvBusy = false;
+const pvRT = new THREE.WebGLRenderTarget(200, 200, { samples: 4 }); pvRT.texture.colorSpace = THREE.SRGBColorSpace; const pvCache = new Map(), pvQ = []; let pvBusy = false;
 async function pvRender(sig, st, frame) {
   if (!pv) { pv = new Character(lib); pv._lite = true; pv.bakeSize = 512; pv.group.position.set(0, 0, 0); pvScene.add(pv.group); pv.setAnimation('base'); }
   await pv.loadState(st); pv.setAnimation('base', { force: true }); for (let i = 0; i < 3; i++) pv.update(.016);
@@ -214,7 +214,7 @@ function presetCard(kind, group, p, frame, on, pick) {
 function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
-  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Первый-', 'человек'], pose: 'M_Standing_Idle_Variations_003', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Первый-', 'человек'], pose: 'M_Standing_Idle_001', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; st.eyes = 'brown'; magHair(st, 'm'); },
     added: [
       'Редактор персонажей: тело, лицо, кожа, волосы, одежда.',
       'Родинки и татуировки на теле персонажа.',
@@ -236,7 +236,7 @@ const MAG = [
       'Отображение логотипа при загрузке.'
     ] }
 ];
-const coverRT = new THREE.WebGLRenderTarget(648, 912, { samples: 4 });
+const coverRT = new THREE.WebGLRenderTarget(648, 912, { samples: 4 }); coverRT.texture.colorSpace = THREE.SRGBColorSpace;
 const coverCache = new Map();
 function coverThumb(issue) {
   if (coverCache.has(issue.v)) return coverCache.get(issue.v);
@@ -254,9 +254,10 @@ function coverThumb(issue) {
           pv.setAnimation('clip', { clip, force: true });
           for (let i = 0; i < 60; i++) pv.update(.016);
         } catch (e) { pv.setAnimation('idle', { force: true }); for (let i = 0; i < 10; i++) pv.update(.016); }
-        const tg = pv.bonePos('Hips').setY(pv.height * 0.775);
+        const tg = pv.bonePos('Hips').setY(pv.height * 0.738);
         const cam = new THREE.PerspectiveCamera(26, 648 / 912, .01, 20);
-        cam.position.set(tg.x, tg.y - pv.height * 0.03, tg.z + pv.height * 1.20 * pv.F); cam.lookAt(tg);
+        cam.position.set(tg.x, tg.y, tg.z + pv.height * 1.50 * pv.F); cam.lookAt(tg);
+        try { pvScene.environment = scene.environment; pvScene.environmentIntensity = .55; } catch (e) {}
         const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha();
         renderer.setRenderTarget(coverRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
         const buf = new Uint8Array(648 * 912 * 4); renderer.readRenderTargetPixels(coverRT, 0, 0, 648, 912, buf); renderer.setRenderTarget(old); pv.group.rotation.y = 0;
@@ -301,7 +302,7 @@ function magBuildSheets() {
   MAG.forEach((m, i) => {
     const img = el('img', { class: 'mag-person', alt: '' });
     const titleWrap = el('div', { class: 'mag-titlewrap' });
-    titleWrap.innerHTML = '<svg viewBox="0 0 1000 150" role="img" aria-label="' + m.cover.join('') + '"><text x="500" y="122" text-anchor="middle" textLength="978" lengthAdjust="spacingAndGlyphs">' + m.cover.join('').toUpperCase() + '</text></svg>';
+    titleWrap.innerHTML = '<svg viewBox="0 0 1000 400" role="img" aria-label="' + m.cover.join('') + '"><text x="6" y="190" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[0].toUpperCase() + '</text><text x="6" y="385" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[1].toUpperCase() + '</text></svg>';
     const cover = el('div', { class: 'mag-sheet mag-cover' },
       titleWrap,
       img);
@@ -374,7 +375,7 @@ const dsl = (id, label, min = -1, max = 1) => { const d = lib.catalog.details.fi
 const swatches = (list, isOn, pick) => { const w = el('div', { class: 'sws' }); list.forEach(([id, col, title]) => w.append(el('button', { title: title || id, style: `background:${col}`, class: isOn(id) ? 'on' : '', onclick: ev => { slideBtn(w, ev.currentTarget, 3); pick(id); } }))); return w; };
 function slideBtn(c, btn, pad = 0) { c.querySelectorAll('.on').forEach(b => b.classList.remove('on')); btn.classList.add('on'); let ind = c.querySelector(':scope > .seg-ind'); if (!ind) { ind = el('span', { class: 'seg-ind' }); c.prepend(ind); } ind.style.left = (btn.offsetLeft - pad) + 'px'; ind.style.top = (btn.offsetTop - pad) + 'px'; ind.style.width = (btn.offsetWidth + pad * 2) + 'px'; ind.style.height = (btn.offsetHeight + pad * 2) + 'px'; }
 function placeInds() { document.querySelectorAll('#body .seg, #body .segslide, #body .sws').forEach(c => { const btn = c.querySelector('button.on'); if (!btn) return; const pad = c.classList.contains('sws') ? 3 : 0; let ind = c.querySelector(':scope > .seg-ind'); if (!ind) { ind = el('span', { class: 'seg-ind noanim' }); c.prepend(ind); requestAnimationFrame(() => requestAnimationFrame(() => ind.classList.remove('noanim'))); } ind.style.left = (btn.offsetLeft - pad) + 'px'; ind.style.top = (btn.offsetTop - pad) + 'px'; ind.style.width = (btn.offsetWidth + pad * 2) + 'px'; ind.style.height = (btn.offsetHeight + pad * 2) + 'px'; }); }
-function placeTabInd(anim = true, btn) { const ind = $('#tabInd'); if (!ind) return; btn = btn || tabsEl.querySelector('button.on'); if (!btn) return; if (!anim) ind.classList.add('noanim'); ind.style.left = btn.offsetLeft + 'px'; ind.style.top = btn.offsetTop + 'px'; ind.style.width = btn.offsetWidth + 'px'; ind.style.height = btn.offsetHeight + 'px'; if (!anim) requestAnimationFrame(() => requestAnimationFrame(() => ind.classList.remove('noanim'))); }
+function placeTabInd(anim = true, btn) { const ind = $('#tabInd'); if (!ind) return; btn = btn || document.querySelector('#tabs button.on'); if (!btn) return; if (!anim) ind.classList.add('noanim'); ind.style.left = btn.offsetLeft + 'px'; ind.style.top = btn.offsetTop + 'px'; ind.style.width = btn.offsetWidth + 'px'; ind.style.height = btn.offsetHeight + 'px'; if (!anim) requestAnimationFrame(() => requestAnimationFrame(() => ind.classList.remove('noanim'))); }
 const seg = (opts, isOn, pick) => { const c = el('div', { class: 'seg' }); opts.forEach(([id, l]) => c.append(el('button', { class: 'btn' + (isOn(id) ? ' on' : ''), onclick: ev => { slideBtn(c, ev.currentTarget); pick(id); } }, l))); return c; };
 const accState = new Map();
 const det = (title, open, ...kids) => {

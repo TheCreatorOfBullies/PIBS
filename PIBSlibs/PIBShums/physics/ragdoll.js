@@ -37,7 +37,7 @@ export class Ragdoll {
       const con = new C.ConeTwistConstraint(pp, bp, { pivotA: pa, pivotB: pb, axisA: ax, axisB: new C.Vec3(0, 1, 0), angle: b.cone, twistAngle: b.twist, maxForce: 1e4 }); con.collideConnected = true;
       w.addConstraint(con); this.cons.push(con);
     }
-    this.map = map; this.active = true; ch.rag = this; this.calmT = 0;
+    this.map = map; this.active = true; ch.rag = this; this.calmT = 0; try { ch._capsuleRemove && ch._capsuleRemove(); } catch (e) {}
     const pel = map.Hips.body, v0 = ch.clip ? 0 : 0; const k = impulse || new V3(); for (const b of this.bodies) { b.body.velocity.set(k.x * .5, Math.min(.4, k.y * .5 + .05), k.z * .5); b.body.angularVelocity.set(0, 0, 0); }
     ch.fallDir = impulse;
   }
@@ -56,5 +56,5 @@ export class Ragdoll {
     const pos = new V3(H.body.position.x, H.body.position.y, H.body.position.z).add(H.boneOff.clone().applyQuaternion(hq));
     const loc = ch.group.worldToLocal(pos); ch.hipsOff.copy(loc).sub(ch.rpos[ch.idx.Hips]); ch.lift = 0;
   }
-  stop() { if (!this.w) return; for (const c of this.cons) this.w.removeConstraint(c); for (const b of this.bodies) this.w.removeBody(b.body); this.cons = []; this.bodies = []; this.active = false; this.ch.rag = null; }
+  stop() { if (!this.w) return; for (const c of this.cons) this.w.removeConstraint(c); for (const b of this.bodies) this.w.removeBody(b.body); this.cons = []; this.bodies = []; this.active = false; this.ch.rag = null; try { if (this.ch._capEver) this.ch._capsuleEnsure(); } catch (e) {} }
 }

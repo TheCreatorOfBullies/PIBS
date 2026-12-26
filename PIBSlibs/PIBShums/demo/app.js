@@ -302,7 +302,7 @@ function magBuildSheets() {
   MAG.forEach((m, i) => {
     const img = el('img', { class: 'mag-person', alt: '' });
     const titleWrap = el('div', { class: 'mag-titlewrap' });
-    titleWrap.innerHTML = '<svg viewBox="0 0 1000 400" role="img" aria-label="' + m.cover.join(' ') + '"><text x="6" y="190" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[0].toUpperCase() + '</text><text x="6" y="385" textLength="968" lengthAdjust="spacingAndGlyphs">' + m.cover[1].toUpperCase() + '</text></svg>';
+    titleWrap.innerHTML = '<svg viewBox="0 0 1000 470" role="img" aria-label="' + m.cover.join(' ') + '"><text x="6" y="218" textLength="975" lengthAdjust="spacingAndGlyphs">' + m.cover[0].toUpperCase() + '</text><text x="6" y="458" textLength="975" lengthAdjust="spacingAndGlyphs">' + m.cover[1].toUpperCase() + '</text></svg>';
     const cover = el('div', { class: 'mag-sheet mag-cover' },
       titleWrap,
       img);

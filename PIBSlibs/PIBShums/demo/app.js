@@ -214,7 +214,7 @@ function presetCard(kind, group, p, frame, on, pick) {
 function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
-  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['ONE STEP', 'CLOSER'], pose: 'M_Standing_Idle_001', yaw: 0, c1: '#2e6b3a', c2: '#14291a', cl: '#9fd0a8', sex: 'm', dress: st => { st.wear.uw = null; st.wear.top = 'tp_sweater'; st.wear.bottom = 'bt_cargo'; st.wear.hat2 = 'ht_newsboy'; st.wear.shoes2 = 'sh_cloth'; st.clothes.outfit = null; st.hair = null; st.wear.hair2 = null; st.eyes = 'brown'; },
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['ONE STEP', 'CLOSER'], pose: 'M_Standing_Idle_001', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; st.eyes = 'brown'; magHair(st, 'm'); },
     added: [
       'Редактор персонажей: тело, лицо, кожа, волосы, одежда.',
       'Родинки и татуировки на теле персонажа.',
@@ -234,6 +234,17 @@ const MAG = [
       'Пропажа изменений кожи при перестройке персонажа.',
       'Выход превью за границы карточек.',
       'Отображение логотипа при загрузке.'
+    ] },
+  { v: 'v0.0.2', no: '02', title: 'Одежда с открытых источников', cover: ['SECOND', 'SKIN'], pose: 'F_Dances_001', yaw: 0, c1: '#7a2440', c2: '#2a0e1a', cl: '#f2b8cc', sex: 'f', dress: st => { st.wear.uw = null; st.wear.top = 'ot_blackdress'; st.wear.shoes2 = 'sh_overknee'; st.wear.hair2 = 'hr_o4long'; st.hair = null; st.clothes.outfit = null; st.eyes = 'brown'; },
+    added: [
+      '59 новых предметов одежды из открытых источников: свитеры, халаты, платья, костюмы, брюки, обувь и причёски.',
+      'Вкладка одежды разбита по типам вещей.',
+      'Второй выпуск журнала.',
+      'Тела персонажей стали физическими объектами и для соседей: сквозь друг друга больше не пройти.'
+    ],
+    fixed: [
+      'Проход персонажей друг через друга в совместных сценах.',
+      'Кривая одежда с битым ригом в библиотеку не попала.'
     ] }
 ];
 const coverRT = new THREE.WebGLRenderTarget(648, 912, { samples: 4 }); coverRT.texture.colorSpace = THREE.SRGBColorSpace;
@@ -657,10 +668,30 @@ function stepSocial(dt) {
 window.addEventListener('keydown', e => { if (e.key === 'Escape') setTool('orbit'); });
 
  
+function separateChars(dt) {
+  for (const c of chars) { try { c._capsuleEnsure && c._capsuleEnsure(); c._capsuleSync && c._capsuleSync(dt); } catch (e) {} }
+  if (chars.length < 2) return;
+  const MIN = .40;
+  for (let i = 0; i < chars.length; i++) for (let j = i + 1; j < chars.length; j++) {
+    const A = chars[i], B = chars[j];
+    const aRag = !!(A.rag && A.rag.active), bRag = !!(B.rag && B.rag.active);
+    if (aRag && bRag) continue;
+    const pa = A.group.position, pb = B.group.position;
+    let dx = pb.x - pa.x, dz = pb.z - pa.z; const d2 = dx * dx + dz * dz;
+    if (d2 >= MIN * MIN) continue;
+    let d = Math.sqrt(d2);
+    if (d < 1e-4) { dx = 1; dz = 0; d = 1; } else { dx /= d; dz /= d; }
+    const push = MIN - d;
+    if (!aRag && !bRag) { pa.x -= dx * push / 2; pa.z -= dz * push / 2; pb.x += dx * push / 2; pb.z += dz * push / 2; }
+    else if (aRag) { pb.x += dx * push; pb.z += dz * push; }
+    else { pa.x -= dx * push; pa.z -= dz * push; }
+  }
+}
 const clock = new THREE.Clock(); let frameId = 0;
 renderer.setAnimationLoop(() => { try {
   const dt = Math.min(clock.getDelta(), .05); Character.frameId = ++frameId;
   try { stepSocial(dt); } catch (e) { if (!window.__e1) { window.__e1 = 1; console.error('social', e); } }
+  try { separateChars(dt); } catch (e) { if (!window.__e2) { window.__e2 = 1; console.error('separate', e); } }
   for (const c of chars) { try { c.update(dt); } catch (err) { if (!window.__errShown) { window.__errShown = 1; console.error('update error', err); } } }
   const be = C()._bakeErr; if (be && statusEl.lastElementChild.textContent !== be) statusEl.lastElementChild.textContent = be; else if (!be && statusEl.lastElementChild.textContent.startsWith('краска:')) statusEl.lastElementChild.textContent = 'готов';
   const c0 = C(), sp = c0.clip && c0.mode === 'clip' && c0.rpos && c0.idx ? c0.clip.speed * (c0.rpos[c0.idx.Hips] ? c0.rpos[c0.idx.Hips].y / .98 : 1) : 0; gridTex.offset.y -= (sp * c0.speed * dt) / 2.4 * c0.F;

@@ -700,7 +700,7 @@ export class Character {
 
 
    
-  _initDyn() { this.rag = null; this.react = { state: 'none', t: 0 }; this.speedNow = 0; this.clipSpeed = 0; this.poseName = null; this.fxLast = 0; this.air = false; this.snap = null; this.hitCount = 0; }
+  _initDyn() { this.rag = null; this.react = { state: 'none', t: 0 }; this.speedNow = 0; this.clipSpeed = 0; this.poseName = null; this.fxLast = 0; this.air = false; this.snap = null; this.hitCount = 0; this._capBody = null; this._capW = null; this._capPrev = null; this._capEver = false; this._capS = 0; }
   setAnimation(m, opts = {}) {
     if (m === this.mode && !opts.force && !opts.clip) return;
     if (!opts.keepIK) this.ctrl.ik = {};
@@ -900,6 +900,7 @@ export class Character {
   update(dt) {
     if (!this.ready) return;
     dt = clamp(dt, 1e-4, 1 / 20); this._dt = dt; this._time += dt; this.group.updateMatrixWorld();
+    try { this._capsuleSync && this._capsuleSync(dt); } catch (e) {}
     this._author(dt);
     if (this._skipSolve) { this._aFromTarget(); this._skipSolve = false; } else this._solve();
     if (Object.keys(this.ctrl.ik).length && !(this.rag && this.rag.active)) { this._applyPose(dt, true); this._applyIK(); this._solve(); }
@@ -1019,6 +1020,32 @@ export class Character {
     r.steps = Math.max(2, Math.round(dist / .45));
   }
   _ragStop() { if (this.rag) { this.rag.stop(); this.rag = null; } }
+  _capsuleEnsure() {
+    const C = Character.CANNON; if (!C || this._lite || this._capBody) return;
+    const R = Character.Ragdoll; if (!R) return; const w = R.ensureWorld(); if (!w) return;
+    const s = this.s || 1;
+    const b = new C.Body({ mass: 0, type: C.Body.KINEMATIC, collisionFilterGroup: 2, collisionFilterMask: -1, linearDamping: 0, angularDamping: 1 });
+    b.addShape(new C.Sphere(0.21 * s), new C.Vec3(0, 0.55 * s, 0));
+    b.addShape(new C.Sphere(0.20 * s), new C.Vec3(0, 1.22 * s, 0));
+    b.addShape(new C.Sphere(0.14 * s), new C.Vec3(0, 1.52 * s, 0));
+    const gp = this.group.position; b.position.set(gp.x, gp.y, gp.z); b.quaternion.set(0, 0, 0, 1);
+    w.addBody(b); this._capBody = b; this._capW = w; this._capEver = true; this._capS = s;
+    this._capPrev = new V3(gp.x, gp.y, gp.z);
+  }
+  _capsuleSync(dt) {
+    const b = this._capBody; if (!b) return;
+    const s = this.s || 1;
+    if (Math.abs(s - this._capS) > .03) { this._capsuleRemove(); this._capsuleEnsure(); return; }
+    const gp = this.group.position;
+    if (this._capPrev && dt > 0) {
+      let vx = (gp.x - this._capPrev.x) / dt, vy = (gp.y - this._capPrev.y) / dt, vz = (gp.z - this._capPrev.z) / dt;
+      const vl = Math.hypot(vx, vy, vz); if (vl > 6) { vx *= 6 / vl; vy *= 6 / vl; vz *= 6 / vl; }
+      b.velocity.set(vx, vy, vz);
+    }
+    b.position.set(gp.x, gp.y, gp.z); b.quaternion.set(0, 0, 0, 1);
+    if (!this._capPrev) this._capPrev = new V3(); this._capPrev.set(gp.x, gp.y, gp.z);
+  }
+  _capsuleRemove() { if (this._capBody && this._capW) { try { this._capW.removeBody(this._capBody); } catch (e) {} } this._capBody = null; this._capPrev = null; }
   _ragPose() { this.rag.step(this._dt || 1 / 60); this.rag.apply(); }
   _poseSnapshot(name) { const keep = this.mode; this.mode = name; this.hasAim.fill(0); this.hasFull.fill(0); this.hasCurl.fill(0); this.hasOv.fill(0); this.hipsOff.set(0, 0, 0); this._authorPose(name, 0); this._solve(); const out = { q: this.target.map(q => q.clone()), contact: this.ctrl.contact }; this.mode = keep; return out; }
   _getupStart() {

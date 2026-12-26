@@ -23,7 +23,7 @@ export class Ragdoll {
       if (child) p1 = ch.bones[idx[child]].getWorldPosition(new V3()); else p1 = p0.clone().add(new V3(0, 0.2 * s, 0).applyQuaternion(b.getWorldQuaternion(new QT())));
       const len = Math.max(0.05, p0.distanceTo(p1)), mid = p0.clone().add(p1).multiplyScalar(.5), q = b.getWorldQuaternion(new QT());
       if (key === 'Hips') {   }
-      const body = new C.Body({ mass, position: new C.Vec3(mid.x, mid.y, mid.z), quaternion: new C.Quaternion(q.x, q.y, q.z, q.w), linearDamping: .12, angularDamping: .35, collisionFilterGroup: bit, collisionFilterMask: 1 });
+      const body = new C.Body({ mass, position: new C.Vec3(mid.x, mid.y, mid.z), quaternion: new C.Quaternion(q.x, q.y, q.z, q.w), linearDamping: .12, angularDamping: .35, collisionFilterGroup: bit, collisionFilterMask: -1 ^ bit });
       body.addShape(new C.Box(new C.Vec3(hx * s, len / 2, hz * s)));
       w.addBody(body); map[key] = { body, key, bi, p0, p1, len, parent, cone, twist, mid, q };
       this.bodies.push(map[key]);
@@ -43,7 +43,7 @@ export class Ragdoll {
   }
   push(pt, dir, force) { const b = this.nearest(pt); if (!b) return; b.body.applyImpulse(new Character.CANNON.Vec3(dir.x * 8 * force, dir.y * 8 * force + 2, dir.z * 8 * force), new Character.CANNON.Vec3(pt.x - b.body.position.x, pt.y - b.body.position.y, pt.z - b.body.position.z)); }
   nearest(pt) { let bd = 1e9, bb = null; for (const b of this.bodies) { const d = b.body.position.distanceTo(new Character.CANNON.Vec3(pt.x, pt.y, pt.z)); if (d < bd) { bd = d; bb = b; } } return bb; }
-  step(dt) { if (!this.w || Ragdoll._stepped === Character.frameId) return; Ragdoll._stepped = Character.frameId; this.w.step(1 / 60, dt, 4); }
+  step(dt) { if (!this.w) return; const fid = Character.frameId; if (fid !== undefined && Ragdoll._stepped === fid) return; Ragdoll._stepped = fid; this.w.step(1 / 60, dt, 4); }
   calm(dt) { let v = 0; for (const b of this.bodies) v += b.body.velocity.length() + b.body.angularVelocity.length() * .3; if (v / this.bodies.length < .25) this.calmT += dt; else this.calmT = 0; return this.calmT; }
   apply() {
     const ch = this.ch, gqi = ch.group.quaternion.clone().invert(); const qw = new QT();

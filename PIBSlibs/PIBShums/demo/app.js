@@ -268,101 +268,90 @@ function coverThumb(issue) {
   p.then(u => { if (!u) coverCache.delete(issue.v); });
   coverCache.set(issue.v, p); return p;
 }
-let magI = 0; try { magI = Math.max(0, Math.min(MAG.length - 1, parseInt(localStorage.getItem('hv-mag') || '0', 10) || 0)); } catch (e) {}
-let magPage = 0;
-const magDots = [];
-const magParas = el('div', { class: 'mag-paras' });
-const magImg = el('img', { class: 'mag-person', alt: '' });
-const magGhost = el('div', { class: 'mag-ghost' }, '01');
-const magHead = el('h1', { class: 'mag-headline' });
-const magDek = el('p', { class: 'mag-dek' });
-const magVer = el('span', { class: 'mag-ver' });
-const magVer2 = el('div', { class: 'mag-kick' });
-const magMastSub = el('span', {});
-const magCount = el('span', { class: 'mag-count' });
-const magTitle2 = el('h2', { class: 'mag-title2' });
-const magCoverSheet = el('div', { class: 'mag-sheet mag-cover' },
-  magGhost,
-  el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений · ', magMastSub)),
-  el('div', { class: 'mag-headwrap' }, magVer, magHead, el('div', { class: 'mag-rule' }), magDek),
-  magImg,
-  el('div', { class: 'mag-foot' }, el('span', { class: 'mag-dots' }, MAG.map((m, i) => { const d = el('button', { class: 'mag-dot', 'aria-label': m.v, onclick: () => magGo(i, 0) }); magDots.push(d); return d; })), magCount, el('span', { class: 'mag-hint' }, 'влево — что внутри · вверх — выпуск')));
-const magTextSheet = el('div', { class: 'mag-sheet mag-text' },
-  el('div', { class: 'mag-textin' },
-    el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений')),
-    magVer2, magTitle2, el('div', { class: 'mag-trule' }), magParas,
-    el('div', { class: 'mag-nav' },
-      el('button', { class: 'mag-btn', onclick: () => magSetPage(0) }, '← обложка'),
-      el('button', { class: 'mag-btn', onclick: () => magGo(magI + 1, 0) }, 'следующий выпуск ↑'))));
-const mag = el('div', { id: 'mag' }, magCoverSheet, magTextSheet,
-  el('button', { class: 'mag-close', 'aria-label': 'Закрыть', onclick: () => mag.classList.remove('open') }, '×'));
-let magZ = 3;
+// --- magazine: every page is its own sheet in a stack (content built once, never swapped) ---
+const magSheets = [];
+let magCur = 0, magZ = 3;
 function sheetSet(sh, x, y, z, anim) {
   sh.style.transition = anim ? '' : 'none';
   sh.style.zIndex = z;
   sh.style.transform = 'translate(' + x + '%, ' + y + '%)';
   if (!anim) { void sh.offsetWidth; sh.style.transition = ''; }
 }
-function magSetPage(p) {
-  if (p === magPage) return;
-  magPage = p;
-  if (p === 1) {
-    sheetSet(magTextSheet, 103, 0, ++magZ, false);
-    sheetSet(magTextSheet, 0, 0, magZ, true);
-  } else {
-    sheetSet(magCoverSheet, -103, 0, ++magZ, false);
-    sheetSet(magCoverSheet, 0, 0, magZ, true);
-    setTimeout(() => { if (magPage === 0) sheetSet(magTextSheet, 103, 0, 2, false); }, 450);
-  }
+function magEntry(dir) { return dir === 'back' ? [-103, 0] : dir === 'down' ? [0, -103] : dir === 'up' ? [0, 103] : [103, 0]; }
+function magShow(idx, dir) {
+  idx = Math.max(0, Math.min(magSheets.length - 1, idx));
+  if (idx === magCur) return;
+  const inSheet = magSheets[idx], outEl = magSheets[magCur].el, prev = magCur;
+  magCur = idx;
+  const e = magEntry(dir);
+  sheetSet(inSheet.el, e[0], e[1], ++magZ, false);
+  sheetSet(inSheet.el, 0, 0, magZ, true);
+  if (inSheet.kind === 'cover') coverThumb(MAG[inSheet.issue]).then(u => { if (u) inSheet.img.src = u; });
+  setTimeout(() => { if (idx === magCur) sheetSet(outEl, prev < idx ? 103 : -103, 0, 2, false); }, 460);
+  try { localStorage.setItem('hv-mag-pos', String(idx)); } catch (err) {}
 }
-function magRestart() { for (const n of [magHead, magDek, magParas]) { n.classList.remove('mag-in'); void n.offsetWidth; n.classList.add('mag-in'); } }
-function renderMagText() {
-  const m = MAG[magI];
-  magTitle2.innerHTML = m.cover.join('<br>'); magVer2.textContent = 'Что внутри · ' + m.v;
-  magParas.replaceChildren(...m.text.map(t => el('p', {}, t)));
+function magIssue(step) {
+  const n = MAG.length, cur = magSheets[magCur].issue;
+  magShow((((cur + step) % n) + n) % n * 2, step > 0 ? 'up' : 'down');
 }
-function renderMag(withText = true) {
-  const m = MAG[magI];
-  mag.style.setProperty('--mag1', m.c1); mag.style.setProperty('--mag2', m.c2);
-  magGhost.textContent = m.no; magHead.innerHTML = m.cover.join('<br>'); magDek.textContent = m.dek; magVer.textContent = m.v; magMastSub.textContent = m.v;
-  magCount.textContent = m.no + ' / ' + String(MAG.length).padStart(2, '0');
-  magDots.forEach((d, i) => d.classList.toggle('on', i === magI));
-  if (withText) renderMagText();
-  magImg.removeAttribute('src');
-  coverThumb(m).then(u => { if (u && MAG[magI] === m) magImg.src = u; });
-  magRestart();
+function magBuildSheets() {
+  MAG.forEach((m, i) => {
+    const img = el('img', { class: 'mag-person', alt: '' });
+    const head = el('h1', { class: 'mag-headline' }); head.innerHTML = m.cover.join('<br>');
+    const head2 = el('h2', { class: 'mag-title2' }); head2.innerHTML = m.cover.join('<br>');
+    const dots = el('span', { class: 'mag-dots' }, MAG.map((mm, j) => el('button', { class: 'mag-dot' + (j === i ? ' on' : ''), 'aria-label': mm.v, onclick: () => magShow(j * 2, j > i ? 'up' : 'down') })));
+    const cover = el('div', { class: 'mag-sheet mag-cover' },
+      el('div', { class: 'mag-ghost' }, m.no),
+      el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений · ', el('span', {}, m.v))),
+      el('div', { class: 'mag-headwrap' },
+        el('span', { class: 'mag-ver' }, m.v), head,
+        el('div', { class: 'mag-rule' }),
+        el('p', { class: 'mag-dek' }, m.dek)),
+      img,
+      el('div', { class: 'mag-foot' }, dots, el('span', { class: 'mag-count' }, m.no + ' / ' + String(MAG.length).padStart(2, '0')), el('span', { class: 'mag-hint' }, 'влево — что внутри · вверх — выпуск')));
+    const text = el('div', { class: 'mag-sheet mag-text' },
+      el('div', { class: 'mag-textin' },
+        el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений')),
+        el('div', { class: 'mag-kick' }, 'Что внутри · ' + m.v),
+        head2,
+        el('div', { class: 'mag-trule' }),
+        el('div', { class: 'mag-paras' }, m.text.map(t => el('p', {}, t))),
+        el('div', { class: 'mag-nav' },
+          el('button', { class: 'mag-btn', onclick: () => magShow(i * 2, 'back') }, '← обложка'),
+          el('button', { class: 'mag-btn', onclick: () => magIssue(1) }, 'следующий выпуск ↑'))));
+    magSheets.push({ el: cover, issue: i, kind: 'cover', img }, { el: text, issue: i, kind: 'text' });
+  });
 }
-function magGo(i, page) {
-  magI = ((i % MAG.length) + MAG.length) % MAG.length;
-  try { localStorage.setItem('hv-mag', String(magI)); } catch (e) {}
-  sheetSet(magCoverSheet, 0, 103, ++magZ, false);
-  renderMag(false);
-  sheetSet(magCoverSheet, 0, 0, magZ, true);
-  magPage = 0;
-  setTimeout(() => { renderMagText(); if (magPage === 0) sheetSet(magTextSheet, 103, 0, 2, false); }, 450);
-}
-$('#newsBtn').onclick = () => { renderMag(); mag.classList.add('open'); icons(); };
+magBuildSheets();
+const mag = el('div', { id: 'mag' }, magSheets.map(sh => sh.el),
+  el('button', { class: 'mag-close', 'aria-label': 'Закрыть', onclick: () => mag.classList.remove('open') }, '×'));
+try { magCur = Math.max(0, Math.min(magSheets.length - 1, parseInt(localStorage.getItem('hv-mag-pos') || '0', 10) || 0)); } catch (e) {}
+magSheets.forEach((sh, i) => sheetSet(sh.el, i === magCur ? 0 : 103, 0, i === magCur ? 3 : 2, false));
+$('#newsBtn').onclick = () => {
+  mag.classList.add('open'); icons();
+  const sh = magSheets[magCur];
+  if (sh.kind === 'cover') coverThumb(MAG[sh.issue]).then(u => { if (u) sh.img.src = u; });
+};
 let magTouch = null;
 mag.addEventListener('pointerdown', e => { magTouch = { x: e.clientX, y: e.clientY }; });
 mag.addEventListener('pointerup', e => {
   if (!magTouch) return;
   const dx = e.clientX - magTouch.x, dy = e.clientY - magTouch.y; magTouch = null;
-  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) { magSetPage(dx < 0 ? 1 : 0); return; }
-  if (Math.abs(dy) > 56 && Math.abs(dy) > Math.abs(dx) && magPage === 0) { magGo(magI + (dy < 0 ? 1 : -1), 0); return; }
-  if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && magPage === 0 && !(e.target.closest && e.target.closest('button'))) magSetPage(1);
+  const onButton = e.target.closest && e.target.closest('button');
+  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) { if (!onButton) magShow(magCur + (dx < 0 ? 1 : -1), dx < 0 ? 'fwd' : 'back'); return; }
+  if (Math.abs(dy) > 56 && Math.abs(dy) > Math.abs(dx) && magSheets[magCur].kind === 'cover' && !onButton) { magIssue(dy < 0 ? 1 : -1); return; }
+  if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && magSheets[magCur].kind === 'cover' && !onButton) magShow(magCur + 1, 'fwd');
 });
 mag.addEventListener('pointercancel', () => { magTouch = null; });
 addEventListener('keydown', e => {
   if (!mag.classList.contains('open')) return;
   if (e.key === 'Escape') mag.classList.remove('open');
-  else if (e.key === 'ArrowRight') magSetPage(1);
-  else if (e.key === 'ArrowLeft') magSetPage(0);
-  else if (e.key === 'ArrowUp') magGo(magI + 1, 0);
-  else if (e.key === 'ArrowDown') magGo(magI - 1, 0);
+  else if (e.key === 'ArrowRight') magShow(magCur + 1, 'fwd');
+  else if (e.key === 'ArrowLeft') magShow(magCur - 1, 'back');
+  else if (e.key === 'ArrowUp') magIssue(1);
+  else if (e.key === 'ArrowDown') magIssue(-1);
 });
 document.body.appendChild(mag);
-sheetSet(magCoverSheet, 0, 0, 3, false);
-sheetSet(magTextSheet, 103, 0, 2, false);
 const TONE_HEX = { porcelain: '#f4dccf', fair: '#efc9b0', light: '#e5b999', beige: '#e0b48c', warm: '#d6a679', olive: '#c2956a', tan: '#b07f55', caramel: '#9b6a46', chestnut: '#855a3b', mocha: '#6d4a31', brown: '#5b3c28', deep: '#47301f', ebony: '#35231a' };
 const tabs = [['chars', 'users', 'Модель'], ['body', 'person-standing', 'Тело'], ['face', 'smile', 'Лицо'], ['skin', 'droplets', 'Кожа'], ['hair', 'scissors', 'Волосы'], ['cloth', 'shirt', 'Одежда'], ['acc', 'gem', 'Пирсинг'], ['tat', 'pen-tool', 'Тату'], ['anim', 'activity', 'Анимации'], ['inter', 'heart-handshake', 'Взаимодействие'], ['file', 'save', 'Файл']];
 let tab = 'chars'; const body = $('#body'), tabsEl = $('#tabs');

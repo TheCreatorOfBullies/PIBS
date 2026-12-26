@@ -214,20 +214,10 @@ function presetCard(kind, group, p, frame, on, pick) {
 function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
-  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Собираем', 'человека', 'с нуля'], pose: 'M_Standing_Idle_Variations_003', yaw: 0, dek: 'Первый выпуск: тело, лицо, кожа и всё, с чего начинается персонаж', right: 'Первый<br>выпуск', c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Первый-', 'человек'], pose: 'M_Standing_Idle_Variations_003', yaw: 0, c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
     text: [
       'Это первая версия редактора. Соберите человека с нуля: тело, лицо, кожу, причёску и одежду — всё на одном экране.',
       'Начните с «Модели», дальше — «Тело» и «Лицо»: почти всё двигается ползунками, а картинки показывают результат заранее. Родинку можно поставить пальцем прямо на тело — кнопка есть в разделе «Кожа».'
-    ] },
-  { v: 'v0.0.2', no: '02', title: 'На сцене двое', cover: ['На сцене', 'двое'], pose: 'F_Standing_Idle_Variations_002', yaw: 0, dek: 'Второй персонаж, позы и простые сцены между героями', right: 'Двое<br>на сцене', c1: '#7a4453', c2: '#2c161e', cl: '#d79aa8', sex: 'f', dress: st => { magOutfit(st, 'f'); magHair(st, 'f'); },
-    text: [
-      'Теперь на сцене может быть двое: нажмите «Добавить второго NPC», и рядом появится второй человек со своей внешностью и одеждой.',
-      'Между героями бывают простые сцены — разговор, рукопожатие, борьба и массаж. Ищите их во «Взаимодействии». А удачный вид сверху или снизу можно сохранить снимком с верхней панели.'
-    ] },
-  { v: 'v0.0.3', no: '03', title: 'Мелочи, которые видны', cover: ['Мелочи,', 'которые', 'видны'], pose: 'M_Standing_Expressions_007', yaw: 0, dek: 'Тёмная тема, аккуратный вид на телефоне и этот самый журнал', right: 'Тёмная тема<br>и мелочи', c1: '#46604a', c2: '#1a2a1e', cl: '#9dbfa4', sex: 'm', dress: st => { magOutfit(st, 'm'); magHair(st, 'm'); },
-    text: [
-      'Этот выпуск — про мелочи, без которых уже тесно.',
-      'Появилась тёмная тема — значок луны вверху панели. Интерфейс стал аккуратнее на телефоне, а ещё теперь есть этот журнал: он рассказывает простым языком, что нового появилось.'
     ] }
 ];
 const coverRT = new THREE.WebGLRenderTarget(540, 760, { samples: 4 });
@@ -295,21 +285,14 @@ function magBuildSheets() {
   MAG.forEach((m, i) => {
     const img = el('img', { class: 'mag-person', alt: '' });
     const head = el('h1', { class: 'mag-headline' }); head.innerHTML = m.cover.join('<br>');
-    const sideR = el('div', { class: 'mag-side-b' }); sideR.innerHTML = m.right;
     const cover = el('div', { class: 'mag-sheet mag-cover' },
-      el('div', { class: 'mag-mast' }, 'HumanVault'),
-      el('div', { class: 'mag-side' },
-        el('div', { class: 'mag-no' }, m.no),
-        el('p', { class: 'mag-side-t' }, m.dek)),
-      el('div', { class: 'mag-side-r' }, sideR),
-      el('div', { class: 'mag-ground' }),
       img,
-      el('div', { class: 'mag-headwrap' }, head, el('div', { class: 'mag-rule' })),
-      el('div', { class: 'mag-foot' }, el('span', { class: 'mag-count' }, m.v), el('span', { class: 'mag-hint' }, 'влево — текст · вверх — другой альбом')));
+      el('div', { class: 'mag-headwrap' }, head));
     coverThumb(m).then(u => { if (u) img.src = u; });
     const text = el('div', { class: 'mag-sheet mag-text' },
       el('div', { class: 'mag-textin' },
         el('div', { class: 'mag-paras' }, m.text.map(t => el('p', {}, t)))));
+    [cover, text].forEach(sh => sh.style.setProperty('--mag1', m.c1));
     magSheets.push({ el: cover, issue: i, kind: 'cover', img }, { el: text, issue: i, kind: 'text' });
   });
 }
@@ -536,7 +519,7 @@ async function pageHtml() { const r = await fetch(location.href); return await r
 function tabFile() {
   const n = [], c = C();
   n.push(el('h3', {}, 'Файлы'), el('div', { class: 'grid' },
-    el('button', { class: 'btn pri', onclick: async e => { const b = e.currentTarget; try { download(new Blob([await pageHtml()], { type: 'text/html' }), 'HumanVault.html'); } catch (er) { alert('Откройте страницу по http(s) или сохраните через Ctrl+S'); } } }, ic('download', 'Скачать весь HTML (одним файлом)')),
+    el('button', { class: 'btn pri', onclick: async e => { const b = e.currentTarget; try { download(new Blob([await pageHtml()], { type: 'text/html' }), 'PIBS.html'); } catch (er) { alert('Откройте страницу по http(s) или сохраните через Ctrl+S'); } } }, ic('download', 'Скачать весь HTML (одним файлом)')),
     el('button', { class: 'btn', onclick: async e => { try { await navigator.clipboard.writeText(await pageHtml()); e.currentTarget.textContent = 'Скопировано в буфер'; } catch (er) { const ta = $('#codeBox'); ta.style.display = 'block'; pageHtml().then(t => { ta.value = t; ta.select(); }); } } }, ic('copy', 'Скопировать код HTML текстом')),
     el('button', { class: 'btn', onclick: async () => download(new Blob([await libraryBundleText()], { type: 'text/javascript' }), 'human-library.js') }, ic('file-code', 'Библиотека human-library.js')),
     el('button', { class: 'btn', onclick: async e => { const b = e.currentTarget; b.textContent = 'Экспорт…'; try { download(await exportGLB(c), 'character.glb'); } catch (er) { console.error(er); alert('Ошибка экспорта: ' + er.message); } b.textContent = 'GLB: тело + одежда + риг'; } }, ic('box', 'GLB: тело + одежда + риг')),

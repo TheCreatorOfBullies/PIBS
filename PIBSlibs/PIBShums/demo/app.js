@@ -115,7 +115,7 @@ function shot() { renderer.render(scene, camera); const a = el('a', { href: rend
 function layout() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; const mobile = w <= 820, rail = $('#panel').classList.contains('rail');
   if (mobile) { if (rail) { camera.setViewOffset(w, h, 0, 0, w, h); camera.fov = 36; } else { const ph = $('#panel').getBoundingClientRect().height; camera.setViewOffset(w, h, 0, ph * 0.5, w, h); camera.fov = 36; } }
-  else { camera.setViewOffset(w, h, rail ? 0 : -195, 0, w, h); camera.fov = 30; }
+  else { camera.setViewOffset(w, h, rail ? 0 : -180, 0, w, h); camera.fov = 30; }
   camera.updateProjectionMatrix(); requestAnimationFrame(() => { placeTabInd(false); placeInds(); });
 }
 addEventListener('resize', layout); layout(); setTimeout(layout, 300); $('#collapse').onclick = () => { $('#panel').classList.toggle('min'); setTimeout(layout, 280); };
@@ -171,7 +171,7 @@ async function pvRender(sig, st, frame) {
   if (frame === 'face') { tg = c.headCenter().add(new V3(0, .0, 0)); dist = .55 * s; } else if (frame === 'navel') { tg = c.group.localToWorld(c.LMK.navel.clone()); dist = .42 * s; } else if (frame === 'chest') { tg = P('Spine2'); dist = .75 * s; } else if (frame === 'torso') { tg = P('Spine1'); dist = 1.0 * s; }
   else if (frame === 'arm') { tg = P('LeftForeArm'); dist = .85 * s; } else if (frame === 'leg') { tg = P('LeftLeg'); dist = 1.2 * s; } else if (frame === 'glute') { tg = P('Hips'); dist = .9 * s; el_ = 0; } else { tg = P('Spine1'); dist = 2.2 * s; }
   const cam = new THREE.PerspectiveCamera(24, 1, .01, 20); const back = frame === 'glute' ? -1 : 1; cam.position.copy(tg).add(new V3(0, 0, dist * back * c.F)); cam.lookAt(tg);
-  const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(); renderer.setRenderTarget(pvRT); renderer.setClearColor(0xe9dcd2, 1); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
+  const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(); renderer.setRenderTarget(pvRT); renderer.setClearColor(0xe9e9eb, 1); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
   const buf = new Uint8Array(200 * 200 * 4); renderer.readRenderTargetPixels(pvRT, 0, 0, 200, 200, buf); renderer.setRenderTarget(old);
   const cv = document.createElement('canvas'); cv.width = cv.height = 200; const g2 = cv.getContext('2d'), id = g2.createImageData(200, 200); for (let y = 0; y < 200; y++) id.data.set(buf.subarray((199 - y) * 800, (200 - y) * 800), y * 800); g2.putImageData(id, 0, 0); return cv.toDataURL('image/jpeg', .85);
 }
@@ -354,7 +354,7 @@ function tabAcc() {
 let tatSel = null, tatPending = null, moleSel = -1, moleSelCh = null;
 function tabTat() {
   const s = S(), n = [];
-  const g = el('div', { class: 'grid g4' }); Object.keys(TATS).forEach(id => { const cv = tatCanvas(id, 140, '#1c1a24'); cv.style.cssText = 'background:#ecdccf;border-radius:8px;width:100%;aspect-ratio:1'; g.append(el('button', { class: 'card', style: 'padding:3px', title: TAT_LABEL[id], onclick: () => { tatPending = id; setTool('tattoo'); render(); } }, cv)); }); n.push(g);
+  const g = el('div', { class: 'grid g4' }); Object.keys(TATS).forEach(id => { const cv = tatCanvas(id, 140, '#1c1a24'); cv.style.cssText = 'background:#ececef;border-radius:8px;width:100%;aspect-ratio:1'; g.append(el('button', { class: 'card', style: 'padding:3px', title: TAT_LABEL[id], onclick: () => { tatPending = id; setTool('tattoo'); render(); } }, cv)); }); n.push(g);
   if (tatPending) n.push(el('div', { class: 'chip', style: 'margin-top:8px;background:rgba(232,180,143,.2)' }, ic('mouse-pointer-click', 'Коснитесь тела: ' + TAT_LABEL[tatPending])));
   if (s.tattoos.length) { n.push(el('h3', {}, 'На теле')); const w = el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px' }); s.tattoos.forEach((t, i) => w.append(el('button', { class: 'btn sm' + (tatSel === i ? ' on' : ''), onclick: () => { tatSel = i; setTool('tattoo'); render(); } }, TAT_LABEL[t.id]))); n.push(w);
     const t = s.tattoos[tatSel]; if (t) { n.push(slider('Размер', () => t.size || .08, v => { t.size = v; C().paintDirty = true; }, .02, .3), slider('Поворот', () => t.rot || 0, v => { t.rot = v; C().paintDirty = true; }, -3.14, 3.14), slider('Прозрачность', () => t.alpha === undefined ? .92 : t.alpha, v => { t.alpha = v; C().paintDirty = true; }, .1, 1), el('div', { class: 'grid g2', style: 'margin-top:6px' }, el('button', { class: 'btn', onclick: () => { t.flip = !t.flip; C().paintDirty = true; } }, ic('flip-horizontal', 'Зеркало')), el('button', { class: 'btn', onclick: () => { s.tattoos.splice(tatSel, 1); tatSel = null; C().paintDirty = true; render(); } }, ic('trash-2', 'Удалить'))), swatches(['#1b1a24', '#2a1a3a', '#3a1a1a', '#1a2a3a', '#2a3a1a', '#5a2a3a'].map(c => [c, c]), c => (t.color || '#1b1a24') === c, c => { t.color = c; C().paintDirty = true; })); } }

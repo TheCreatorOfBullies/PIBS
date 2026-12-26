@@ -459,6 +459,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), .05); Character.frameId = ++frameId;
   try { stepSocial(dt); } catch (e) { if (!window.__e1) { window.__e1 = 1; console.error('social', e); } }
   for (const c of chars) { try { c.update(dt); } catch (err) { if (!window.__errShown) { window.__errShown = 1; console.error('update error', err); } } }
+  const be = C()._bakeErr; if (be && statusEl.lastElementChild.textContent !== be) statusEl.lastElementChild.textContent = be; else if (!be && statusEl.lastElementChild.textContent.startsWith('краска:')) statusEl.lastElementChild.textContent = 'готов';
   const c0 = C(), sp = c0.clip && c0.mode === 'clip' ? c0.clip.speed * (c0.rpos ? c0.rpos[c0.idx.Hips].y / .98 : 1) : 0; gridTex.offset.y -= (sp * c0.speed * dt) / 2.4 * c0.F;
   if (tween) { tween.t = Math.min(1, tween.t + dt / 0.85); const k = tween.t < .5 ? 4 * tween.t ** 3 : 1 - ((-2 * tween.t + 2) ** 3) / 2; controls.target.lerpVectors(tween.t0, tween.t1, k); const sp0 = tween.sp0, sp1 = tween.sp1; const sph = new THREE.Spherical(THREE.MathUtils.lerp(sp0.radius, sp1.radius, k), THREE.MathUtils.lerp(sp0.phi, sp1.phi, k), sp0.theta + tween.dth * k); camera.position.copy(controls.target).add(new V3().setFromSpherical(sph)); if (tween.t >= 1) tween = null; }
   controls.update(); renderer.render(scene, camera);

@@ -61,13 +61,22 @@ export class Character {
     const prev = Character._queue || Promise.resolve();
     let release = null;
     const mine = new Promise(r => { release = r; });
-    Character._queue = prev.then(() => mine);
-    await prev;
+    Character._queue = prev.catch(() => {}).then(() => mine);
+    try { await prev; } catch (e) {}
     try { await this._run(); } finally { this._queued = false; release(); }
   }
   async _run() {
     this._busy = true; this.onBusy && this.onBusy(true);
-    try { while (this._dirty) { this._dirty = false; await this.avatar.setConfig(this._patch()); if (this._syncWear()) this.avatar.reshape(); this.paintDirty = true; this.onChange && this.onChange(); } }
+    try {
+      while (this._dirty) {
+        this._dirty = false;
+        try {
+          await Promise.race([this.avatar.setConfig(this._patch()), new Promise((_, rej) => setTimeout(() => rej(new Error('setConfig timeout')), 30000))]);
+          if (this._syncWear()) this.avatar.reshape();
+          this.paintDirty = true; this.onChange && this.onChange();
+        } catch (e) { console.warn('rebuild', e); break; }
+      }
+    }
     finally { this._busy = false; this.onBusy && this.onBusy(false); }
   }
   setLimbs(p) {

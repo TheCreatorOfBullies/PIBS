@@ -29,7 +29,7 @@ document.addEventListener('contextmenu', e => { if (e.target.id === 'stage') e.p
 
 let lib;
 try {
-  lib = await HL.HumanLibrary.create({ onStatus: setMsg, textureSize: coarse ? '1k' : '2k', anisotropy: coarse ? 4 : 8, packUrl: new URL('../assets/humanvault.pack.gz', import.meta.url).href });
+  lib = await HL.HumanLibrary.create({ onStatus: setMsg, textureSize: coarse ? '1k' : '2k', anisotropy: coarse ? 4 : 8, packUrl: new URL('../assets/humanvault.pack', import.meta.url).href });
 } catch (e) {
   console.error(e); const box = $('#ldErr'); box.style.display = 'block';
   box.innerHTML = '<p style="color:#f99">Не удалось загрузить ассеты.<br>' + String(e.message || e).replace(/</g, '&lt;') + '</p>'; box.append(el('button', { class: 'btn pri', onclick: () => location.reload() }, 'Повторить')); throw e;
@@ -39,7 +39,7 @@ const { Character, RU } = HL;
  
 const canvas = $('#stage');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1.5 : 2)); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 Character.renderer = renderer; Character.bakeSize = coarse ? 1024 : 2048;
 setMsg('Физика (cannon-es)…'); try { Character.CANNON = await IMP('cannon-es'); } catch (e) { console.warn('cannon-es недоступен', e); }
@@ -50,7 +50,7 @@ const controls = new OrbitControls(camera, canvas);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.09, screenSpacePanning: true, minDistance: 0.14, maxDistance: 9, rotateSpeed: 0.75, zoomSpeed: 0.9, panSpeed: 0.9 });
 controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }; controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 let tween = null; controls.addEventListener('start', () => { tween = null; });
-const key = new THREE.DirectionalLight(0xfff0e4, 2.5); key.position.set(2.2, 3.6, 3.4); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+const key = new THREE.DirectionalLight(0xfff0e4, 2.5); key.position.set(2.2, 3.6, 3.4); key.castShadow = true; key.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
 Object.assign(key.shadow.camera, { left: -2.2, right: 2.2, top: 2.4, bottom: -0.4, near: 0.5, far: 12 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
 const fill = new THREE.DirectionalLight(0xdbe6ff, 0.7); fill.position.set(-3, 1.8, 2); const rim = new THREE.DirectionalLight(0xffe0cc, 1.3); rim.position.set(-1.5, 2.6, -3.2);
 scene.add(key, fill, rim, new THREE.HemisphereLight(0xffffff, 0xcdb7a8, 0.35));
@@ -64,6 +64,7 @@ const social = { mode: null, t: 0, rel: 0, auto: false, timer: 0, tool: 'orbit' 
 const chars = []; let cur = 0; const C = () => chars[cur] || chars[0];
 const statusEl = $('#status');
 const setBusy = b => { statusEl.classList.toggle('busy', b); statusEl.lastElementChild.textContent = b ? 'обновление…' : 'готов'; };
+if (!lib.pack.list.length) { statusEl.classList.add('busy'); statusEl.lastElementChild.textContent = 'пак одежды не загружен'; }
 async function addChar(sex = 'm', race = 'european', build = 'slim') {
   const ch = new Character(lib); scene.add(ch.group); ch.onBusy = b => setBusy(chars.some(c => c._busy)); ch.onChange = () => { ch._thumbSig = null; };
   await ch.loadState(HL.makeState(sex, race, build)); chars.push(ch); layoutChars(); await playByName(ch, defaultIdle(ch)); return ch;
@@ -171,8 +172,9 @@ async function pvRender(sig, st, frame) {
 }
 function bodySig(ch) { const s = ch.state; return [s.gender.toFixed(1), s.weight.toFixed(1), s.muscle.toFixed(1), s.race, s.tone, s.age.toFixed(1), s.height.toFixed(1)].join('|'); }
 function pvThumb(kind, id, over, frame) {
+  if (coarse) return Promise.resolve(null);
   const ch = C(), sig = bodySig(ch) + '|' + kind + id; if (pvCache.has(sig)) return pvCache.get(sig);
-  const p = new Promise(res => { pvQ.push(async () => { const st = JSON.parse(JSON.stringify(ch.state)); st.hair = null; st.clothes = { outfit: null, shoes: null, hat: null, headwear: null }; st.wear = { uw: null, legwear: null, top: null, bottom: null, gloves: null, glasses: null, beard: null, nails: null, toenails: null, hat2: null }; st.tattoos = []; st.piercings = []; st.jewelry = []; st.skin = { ...HL.DEFAULT_SKIN }; Object.assign(st.detail, over.reset || {}, over.d || {}); if (over.top) Object.assign(st, over.top); res(await pvRender(sig, st, frame)); }); pvRun(); });
+  const p = new Promise(res => { pvQ.push(async () => { const st = JSON.parse(JSON.stringify(ch.state)); st.hair = null; st.clothes = { outfit: null, shoes: null, hat: null, headwear: null }; st.wear = { uw: null, legwear: null, top: null, bottom: null, gloves: null, glasses: null, beard: null, nails: null, toenails: null, hat2: null, shoes2: null }; st.tattoos = []; st.piercings = []; st.jewelry = []; st.skin = { ...HL.DEFAULT_SKIN }; Object.assign(st.detail, over.reset || {}, over.d || {}); if (over.top) Object.assign(st, over.top); res(await pvRender(sig, st, frame)); }); pvRun(); });
   pvCache.set(sig, p); return p;
 }
 async function pvRun() { if (pvBusy) return; pvBusy = true; while (pvQ.length) { const f = pvQ.shift(); try { await f(); } catch (e) { console.warn('pv', e); } await new Promise(r => setTimeout(r, 16)); } pvBusy = false; }

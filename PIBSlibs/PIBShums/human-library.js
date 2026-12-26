@@ -219,7 +219,7 @@ async function loadPack(b64) {
 async function packB64FromUrl(url) {
   const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
   let bin = '';
-  const chunk = 32768;
+  const chunk = 16384;
   for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   return btoa(bin);
 }
@@ -1339,7 +1339,8 @@ class HumanLibrary {
     const pkg = await engine.loadHumanPackage(base);
     installMorphs(engine, pkg);
     let pack = { items: new Map(), list: [] };
-    const packB64 = opts.packB64 || (opts.packUrl ? await packB64FromUrl(opts.packUrl) : null);
+    let packB64 = opts.packB64 || null;
+    if (!packB64 && opts.packUrl) { try { packB64 = await packB64FromUrl(opts.packUrl); } catch (e) { console.error('pack fetch', e); } }
     if (packB64) { st('Распаковка пака мешей (одежда, бельё, борода…)'); try { pack = await loadPack(packB64); } catch (e) { console.error('pack', e); } }
     return new HumanLibrary(engine, pkg, base, opts, pack);
   }

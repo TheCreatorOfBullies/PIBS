@@ -16,6 +16,8 @@ const el = (tag, props = {}, ...kids) => {
 const ic = (n, t) => el('span', { html: `<i data-lucide="${n}"></i>` + (t ? ' ' + t : ''), style: 'display:inline-flex;gap:6px;align-items:center' });
 const icons = () => { try { window.lucide && window.lucide.createIcons(); } catch (e) {} };
 const setMsg = m => { const e = $('#ldMsg'); if (e) e.textContent = m; };
+addEventListener('unhandledrejection', e => setMsg('Ошибка: ' + (e.reason && e.reason.message || e.reason)));
+addEventListener('error', e => { if (e.message) setMsg('Ошибка: ' + e.message); });
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const coarse = matchMedia('(pointer:coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
 

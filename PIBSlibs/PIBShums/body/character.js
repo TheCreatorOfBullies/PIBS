@@ -231,12 +231,12 @@ export class Character {
     for (let i = 0; i < n; i++) {
       acc.clear();
       for (let k = 0; k < 3; k++) {
-        const w3 = refw[i * 3 + k]; if (w3 < 1e-3) continue; let gi = inv[refs[i * 3 + k]];
+        const w3 = refw[i * 3 + k]; if (Math.abs(w3) < 1e-4) continue; let gi = inv[refs[i * 3 + k]];
         if (gi < 0) { gi = inv[refs[i * 3]]; if (gi < 0) continue; }
         for (let j = 0; j < 4; j++) { const wv = bsw[gi * 4 + j]; if (wv > 0) acc.set(bsi[gi * 4 + j], (acc.get(bsi[gi * 4 + j]) || 0) + wv * w3); }
       }
-      const arr = [...acc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4); let sum = 0; arr.forEach(a => sum += a[1]);
-      if (!sum) { arr.length = 0; arr.push([0, 1]); sum = 1; }
+      const arr = [...acc.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4); let sum = 0; arr.forEach(a => sum += a[1]);
+      if (!sum || Math.abs(sum) < 1e-6) { arr.length = 0; arr.push([0, 1]); sum = 1; }
       arr.forEach((a, j) => { SI[i * 4 + j] = a[0]; SW[i * 4 + j] = a[1] / sum; });
     }
     const geo = new THREE.BufferGeometry();

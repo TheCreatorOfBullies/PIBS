@@ -214,24 +214,20 @@ function presetCard(kind, group, p, frame, on, pick) {
 function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
-  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Собираем', 'человека', 'с нуля'], pose: 'M_Standing_Idle_Variations_003', yaw: 0, dek: 'Первый выпуск: тело, лицо, кожа и всё, с чего начинается персонаж', c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Собираем', 'человека', 'с нуля'], pose: 'M_Standing_Idle_Variations_003', yaw: 0, dek: 'Первый выпуск: тело, лицо, кожа и всё, с чего начинается персонаж', right: 'Первый<br>выпуск', c1: '#31506e', c2: '#182635', cl: '#8fb4d6', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
     text: [
-      'Это первая версия редактора, и с него всё начинается. Соберите человека с нуля: тело, лицо, кожу, причёску и одежду — всё в одном месте, на одном экране.',
-      'Начните с вкладки «Модель»: пол, происхождение и телосложение задают основу. Дальше — «Тело» и «Лицо»: почти всё там двигается ползунками, от ширины плеч до формы носа. А картинки в окошках показывают, как это будет выглядеть, ещё до того, как вы что-то нажали.',
-      'Кожа живёт отдельной вкладкой: тон, веснушки, родинки, румянец. Родинку можно поставить пальцем прямо на тело — для этого в разделе «Кожа» есть специальная кнопка. Кликнули по телу — родинка появилась.',
-      'На обложке — самый базовый вариант: мужчина в плавках. Это как чистый лист: дальше уже ваши фантазии.'
+      'Это первая версия редактора. Соберите человека с нуля: тело, лицо, кожу, причёску и одежду — всё на одном экране.',
+      'Начните с «Модели», дальше — «Тело» и «Лицо»: почти всё двигается ползунками, а картинки показывают результат заранее. Родинку можно поставить пальцем прямо на тело — кнопка есть в разделе «Кожа».'
     ] },
-  { v: 'v0.0.2', no: '02', title: 'На сцене двое', cover: ['На сцене', 'двое'], pose: 'F_Standing_Idle_Variations_002', yaw: 0, dek: 'Второй персонаж, позы и простые сцены между героями', c1: '#7a4453', c2: '#2c161e', cl: '#d79aa8', sex: 'f', dress: st => { magOutfit(st, 'f'); magHair(st, 'f'); },
+  { v: 'v0.0.2', no: '02', title: 'На сцене двое', cover: ['На сцене', 'двое'], pose: 'F_Standing_Idle_Variations_002', yaw: 0, dek: 'Второй персонаж, позы и простые сцены между героями', right: 'Двое<br>на сцене', c1: '#7a4453', c2: '#2c161e', cl: '#d79aa8', sex: 'f', dress: st => { magOutfit(st, 'f'); magHair(st, 'f'); },
     text: [
-      'Со второго выпуска на сцене может быть двое. Нажмите «Добавить второго NPC» — и рядом появится второй человек, со своей внешностью и одеждой. Двоих можно ставить по отдельности, и каждый — свой маленький мир.',
-      'Между героями теперь бывают простые сцены: разговор, рукопожатие, борьба и даже массаж. Ищите их во вкладке «Взаимодействие». Когда сцена надоест — кнопка «Стоп» возвращает всех в обычный вид.',
-      'В верхней панели появились быстрые позы: встаньте в базовую, посмотрите на героя снизу, сверху или сбоку. А хороший вид можно унести с собой — кнопка со снимком сохраняет картинку.'
+      'Теперь на сцене может быть двое: нажмите «Добавить второго NPC», и рядом появится второй человек со своей внешностью и одеждой.',
+      'Между героями бывают простые сцены — разговор, рукопожатие, борьба и массаж. Ищите их во «Взаимодействии». А удачный вид сверху или снизу можно сохранить снимком с верхней панели.'
     ] },
-  { v: 'v0.0.3', no: '03', title: 'Мелочи, которые видны', cover: ['Мелочи,', 'которые', 'видны'], pose: 'M_Standing_Expressions_007', yaw: 0, dek: 'Тёмная тема, аккуратный вид на телефоне и этот самый журнал', c1: '#46604a', c2: '#1a2a1e', cl: '#9dbfa4', sex: 'm', dress: st => { magOutfit(st, 'm'); magHair(st, 'm'); },
+  { v: 'v0.0.3', no: '03', title: 'Мелочи, которые видны', cover: ['Мелочи,', 'которые', 'видны'], pose: 'M_Standing_Expressions_007', yaw: 0, dek: 'Тёмная тема, аккуратный вид на телефоне и этот самый журнал', right: 'Тёмная тема<br>и мелочи', c1: '#46604a', c2: '#1a2a1e', cl: '#9dbfa4', sex: 'm', dress: st => { magOutfit(st, 'm'); magHair(st, 'm'); },
     text: [
-      'Этот выпуск — про вещи, которые по отдельности не бросаются в глаза, но без них уже тесно.',
-      'У редактора появилась тёмная тема: значок луны вверху панели. Интерфейс стал аккуратнее на телефоне — всё нужное под рукой, а лишнее больше не путается под ногами.',
-      'А ещё теперь есть этот журнал. Он будет рассказывать простым языком, что появилось нового, — без технических подробностей и заумных слов. Свайпайте вверх-вниз между выпусками.'
+      'Этот выпуск — про мелочи, без которых уже тесно.',
+      'Появилась тёмная тема — значок луны вверху панели. Интерфейс стал аккуратнее на телефоне, а ещё теперь есть этот журнал: он рассказывает простым языком, что нового появилось.'
     ] }
 ];
 const coverRT = new THREE.WebGLRenderTarget(540, 760, { samples: 4 });
@@ -288,22 +284,24 @@ function magShow(idx, dir) {
   sheetSet(inSheet.el, e[0], e[1], ++magZ, false);
   sheetSet(inSheet.el, 0, 0, magZ, true);
   if (inSheet.kind === 'cover') coverThumb(MAG[inSheet.issue]).then(u => { if (u) inSheet.img.src = u; });
-  setTimeout(() => { if (idx === magCur) sheetSet(outEl, e[0], e[1], 2, false); }, 460);
+  setTimeout(() => { if (idx === magCur) magSheets.forEach((sh, i) => { if (i !== magCur) sheetSet(sh.el, i < magCur ? -103 : 103, 0, 2, false); }); }, 460);
   try { localStorage.setItem('hv-mag-pos', String(idx)); } catch (err) {}
 }
 function magIssue(step) {
   const n = MAG.length, cur = magSheets[magCur].issue;
-  magShow((((cur + step) % n) + n) * 2, step > 0 ? 'up' : 'down');
+  magShow(((((cur + step) % n) + n) % n) * 2, step > 0 ? 'up' : 'down');
 }
 function magBuildSheets() {
   MAG.forEach((m, i) => {
     const img = el('img', { class: 'mag-person', alt: '' });
     const head = el('h1', { class: 'mag-headline' }); head.innerHTML = m.cover.join('<br>');
+    const sideR = el('div', { class: 'mag-side-b' }); sideR.innerHTML = m.right;
     const cover = el('div', { class: 'mag-sheet mag-cover' },
       el('div', { class: 'mag-mast' }, 'HumanVault'),
       el('div', { class: 'mag-side' },
         el('div', { class: 'mag-no' }, m.no),
         el('p', { class: 'mag-side-t' }, m.dek)),
+      el('div', { class: 'mag-side-r' }, sideR),
       el('div', { class: 'mag-ground' }),
       img,
       el('div', { class: 'mag-headwrap' }, head, el('div', { class: 'mag-rule' })),
@@ -312,7 +310,6 @@ function magBuildSheets() {
     const text = el('div', { class: 'mag-sheet mag-text' },
       el('div', { class: 'mag-textin' },
         el('div', { class: 'mag-paras' }, m.text.map(t => el('p', {}, t)))));
-    [cover, text].forEach(sh => { sh.style.setProperty('--mag1', m.c1); sh.style.setProperty('--mag2', m.c2); sh.style.setProperty('--magL', m.cl); });
     magSheets.push({ el: cover, issue: i, kind: 'cover', img }, { el: text, issue: i, kind: 'text' });
   });
 }
@@ -341,12 +338,7 @@ mag.addEventListener('pointerup', e => {
     else if (cur.kind === 'text') magShow(magCur - 1, 'back');
     return;
   }
-  if (Math.abs(dy) > 56 && Math.abs(dy) > Math.abs(dx)) {
-    if (cur.kind === 'cover') magIssue(dy < 0 ? 1 : -1);
-    else if (dy > 0 && cur.el.scrollTop <= 0) magIssue(-1);
-    else if (dy < 0 && cur.el.scrollTop + cur.el.clientHeight >= cur.el.scrollHeight - 4) magIssue(1);
-    return;
-  }
+  if (Math.abs(dy) > 56 && Math.abs(dy) > Math.abs(dx)) { magIssue(dy < 0 ? 1 : -1); return; }
   if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && cur.kind === 'cover') magShow(magCur + 1, 'fwd');
 });
 mag.addEventListener('pointercancel', () => { magTouch = null; });

@@ -1,0 +1,10 @@
+{
+  "name": "pibshums",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "PIBShums.js",
+  "exports": {
+    ".": "./PIBShums.js"
+  }
+}

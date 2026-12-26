@@ -210,6 +210,123 @@ function presetCard(kind, group, p, frame, on, pick) {
 }
 
  
+function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
+function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
+const MAG = [
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', dek: 'Первый выпуск: тело, лицо, кожа и всё, с чего начинается персонаж', c1: '#31506e', c2: '#182635', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
+    text: [
+      'Это первая версия редактора, и с него всё начинается. Соберите человека с нуля: тело, лицо, кожу, причёску и одежду — всё в одном месте, на одном экране.',
+      'Начните с вкладки «Модель»: пол, происхождение и телосложение задают основу. Дальше — «Тело» и «Лицо»: почти всё там двигается ползунками, от ширины плеч до формы носа. А картинки в окошках показывают, как это будет выглядеть, ещё до того, как вы что-то нажали.',
+      'Кожа живёт отдельной вкладкой: тон, веснушки, родинки, румянец. Родинку можно поставить пальцем прямо на тело — для этого в разделе «Кожа» есть специальная кнопка. Кликнули по телу — родинка появилась.',
+      'На обложке — самый базовый вариант: мужчина в плавках. Это как чистый лист: дальше уже ваши фантазии.'
+    ] },
+  { v: 'v0.0.2', no: '02', title: 'На сцене двое', dek: 'Второй персонаж, позы и простые сцены между героями', c1: '#7a4453', c2: '#2c161e', sex: 'f', dress: st => { magOutfit(st, 'f'); magHair(st, 'f'); },
+    text: [
+      'Со второго выпуска на сцене может быть двое. Нажмите «Добавить второго NPC» — и рядом появится второй человек, со своей внешностью и одеждой. Двоих можно ставить по отдельности, и каждый — свой маленький мир.',
+      'Между героями теперь бывают простые сцены: разговор, рукопожатие, борьба и даже массаж. Ищите их во вкладке «Взаимодействие». Когда сцена надоест — кнопка «Стоп» возвращает всех в обычный вид.',
+      'В верхней панели появились быстрые позы: встаньте в базовую, посмотрите на героя снизу, сверху или сбоку. А хороший вид можно унести с собой — кнопка со снимком сохраняет картинку.'
+    ] },
+  { v: 'v0.0.3', no: '03', title: 'Мелочи, которые видны', dek: 'Тёмная тема, аккуратный вид на телефоне и этот самый журнал', c1: '#46604a', c2: '#1a2a1e', sex: 'm', dress: st => { magOutfit(st, 'm'); magHair(st, 'm'); },
+    text: [
+      'Этот выпуск — про вещи, которые по отдельности не бросаются в глаза, но без них уже тесно.',
+      'У редактора появилась тёмная тема: значок луны вверху панели. Интерфейс стал аккуратнее на телефоне — всё нужное под рукой, а лишнее больше не путается под ногами.',
+      'А ещё теперь есть этот журнал. Он будет рассказывать простым языком, что появилось нового, — без технических подробностей и заумных слов. Свайпайте вверх-вниз между выпусками.'
+    ] }
+];
+const coverRT = new THREE.WebGLRenderTarget(540, 760, { samples: 4 });
+const coverCache = new Map();
+function coverThumb(issue) {
+  if (coverCache.has(issue.v)) return coverCache.get(issue.v);
+  const p = new Promise(res => {
+    const task = async () => {
+      try {
+        if (!pv) { pv = new Character(lib); pv._lite = true; pv.bakeSize = 512; pv.group.position.set(0, 0, 0); pvScene.add(pv.group); pv.setAnimation('base'); }
+        const st = HL.makeState(issue.sex, issue.race || 'european', issue.build || 'slim');
+        try { issue.dress && issue.dress(st); } catch (e) {}
+        await pv.loadState(st); pv.setAnimation('base', { force: true }); for (let i = 0; i < 3; i++) pv.update(.016);
+        const tg = pv.bonePos('Hips').setY(pv.height * 0.5);
+        const cam = new THREE.PerspectiveCamera(26, 540 / 760, .01, 20);
+        cam.position.copy(tg).add(new V3(0, .04, pv.height * 2.4 * pv.F)); cam.lookAt(tg);
+        const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha();
+        renderer.setRenderTarget(coverRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
+        const buf = new Uint8Array(540 * 760 * 4); renderer.readRenderTargetPixels(coverRT, 0, 0, 540, 760, buf); renderer.setRenderTarget(old);
+        const cv = document.createElement('canvas'); cv.width = 540; cv.height = 760; const g2 = cv.getContext('2d'), id = g2.createImageData(540, 760);
+        for (let y = 0; y < 760; y++) id.data.set(buf.subarray((759 - y) * 2160, (760 - y) * 2160), y * 2160);
+        g2.putImageData(id, 0, 0); return cv.toDataURL('image/png');
+      } catch (e) { console.warn('cover', e); return null; }
+    };
+    pvQ.unshift(async () => { res(await task()); });
+    pvRun();
+  });
+  p.then(u => { if (!u) coverCache.delete(issue.v); });
+  coverCache.set(issue.v, p); return p;
+}
+let magI = 0; try { magI = Math.max(0, Math.min(MAG.length - 1, parseInt(localStorage.getItem('hv-mag') || '0', 10) || 0)); } catch (e) {}
+let magPage = 0;
+const magDots = [];
+const magParas = el('div', { class: 'mag-paras' });
+const magImg = el('img', { class: 'mag-person', alt: '' });
+const magGhost = el('div', { class: 'mag-ghost' }, '01');
+const magHead = el('h1', { class: 'mag-headline' });
+const magDek = el('p', { class: 'mag-dek' });
+const magVer = el('span', { class: 'mag-ver' });
+const magVer2 = el('span', { class: 'mag-ver' });
+const magCount = el('span', { class: 'mag-count' });
+const magTitle2 = el('h2', { class: 'mag-title2' });
+const mag = el('div', { id: 'mag' },
+  el('div', { class: 'mag-page mag-cover' },
+    magGhost,
+    el('div', { class: 'mag-top' }, el('span', { class: 'mag-mast' }, 'HUMANVAULT'), el('span', { class: 'mag-mastsub' }, 'журнал обновлений')),
+    el('div', { class: 'mag-headwrap' }, magVer, magHead, magDek),
+    magImg,
+    el('div', { class: 'mag-foot' }, el('span', { class: 'mag-dots' }, MAG.map((m, i) => { const d = el('button', { class: 'mag-dot', 'aria-label': m.v, onclick: () => magGo(i, 0) }); magDots.push(d); return d; })), magCount, el('span', { class: 'mag-hint' }, 'вправо — что внутри · вверх — другой выпуск'))),
+  el('div', { class: 'mag-page mag-text' },
+    el('div', { class: 'mag-textin' },
+      el('div', { class: 'mag-top' }, el('span', { class: 'mag-mast' }, 'HUMANVAULT'), el('span', { class: 'mag-mastsub' }, 'журнал обновлений')),
+      magVer2, magTitle2, magParas,
+      el('div', { class: 'mag-nav' },
+        el('button', { class: 'mag-btn', onclick: () => magSetPage(0) }, '← обложка'),
+        el('button', { class: 'mag-btn', onclick: () => magGo(magI + 1, 0) }, 'следующий выпуск ↑')))),
+  el('button', { class: 'mag-close', 'aria-label': 'Закрыть', onclick: () => mag.classList.remove('open') }, '×'));
+function magSetPage(p) { magPage = p; mag.classList.toggle('txt', p === 1); }
+function magRestart() { for (const n of [magHead, magDek, magParas]) { n.classList.remove('mag-in'); void n.offsetWidth; n.classList.add('mag-in'); } }
+function renderMag() {
+  const m = MAG[magI];
+  mag.style.setProperty('--mag1', m.c1); mag.style.setProperty('--mag2', m.c2);
+  magGhost.textContent = m.no; magHead.textContent = m.title; magDek.textContent = m.dek; magVer.textContent = m.v;
+  magTitle2.textContent = m.title; magVer2.textContent = m.v;
+  magCount.textContent = m.no + ' / ' + String(MAG.length).padStart(2, '0');
+  magDots.forEach((d, i) => d.classList.toggle('on', i === magI));
+  magParas.replaceChildren(...m.text.map(t => el('p', {}, t)));
+  magImg.removeAttribute('src');
+  coverThumb(m).then(u => { if (u && MAG[magI] === m) magImg.src = u; });
+  magRestart();
+}
+function magGo(i, page) {
+  magI = ((i % MAG.length) + MAG.length) % MAG.length;
+  try { localStorage.setItem('hv-mag', String(magI)); } catch (e) {}
+  renderMag(); magSetPage(page);
+}
+$('#newsBtn').onclick = () => { renderMag(); mag.classList.add('open'); icons(); };
+let magTouch = null;
+mag.addEventListener('pointerdown', e => { magTouch = { x: e.clientX, y: e.clientY }; });
+mag.addEventListener('pointerup', e => {
+  if (!magTouch) return;
+  const dx = e.clientX - magTouch.x, dy = e.clientY - magTouch.y; magTouch = null;
+  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) { magSetPage(dx > 0 ? 1 : 0); return; }
+  if (Math.abs(dy) > 56 && Math.abs(dy) > Math.abs(dx) && magPage === 0) { magGo(magI + (dy < 0 ? 1 : -1), 0); return; }
+  if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && magPage === 0 && !(e.target.closest && e.target.closest('button'))) magSetPage(1);
+});
+mag.addEventListener('pointercancel', () => { magTouch = null; });
+addEventListener('keydown', e => {
+  if (!mag.classList.contains('open')) return;
+  if (e.key === 'Escape') mag.classList.remove('open');
+  else if (e.key === 'ArrowRight') magSetPage(1);
+  else if (e.key === 'ArrowLeft') magSetPage(0);
+  else if (e.key === 'ArrowUp') magGo(magI + 1, 0);
+  else if (e.key === 'ArrowDown') magGo(magI - 1, 0);
+});
+document.body.appendChild(mag);
 const TONE_HEX = { porcelain: '#f4dccf', fair: '#efc9b0', light: '#e5b999', beige: '#e0b48c', warm: '#d6a679', olive: '#c2956a', tan: '#b07f55', caramel: '#9b6a46', chestnut: '#855a3b', mocha: '#6d4a31', brown: '#5b3c28', deep: '#47301f', ebony: '#35231a' };
 const tabs = [['chars', 'users', 'Модель'], ['body', 'person-standing', 'Тело'], ['face', 'smile', 'Лицо'], ['skin', 'droplets', 'Кожа'], ['hair', 'scissors', 'Волосы'], ['cloth', 'shirt', 'Одежда'], ['acc', 'gem', 'Пирсинг'], ['tat', 'pen-tool', 'Тату'], ['anim', 'activity', 'Анимации'], ['inter', 'heart-handshake', 'Взаимодействие'], ['file', 'save', 'Файл']];
 let tab = 'chars'; const body = $('#body'), tabsEl = $('#tabs');

@@ -19,7 +19,7 @@ export async function loadPack(b64) {
 export async function packB64FromUrl(url) {
   const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
   let bin = '';
-  const chunk = 32768;
+  const chunk = 16384;
   for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   return btoa(bin);
 }

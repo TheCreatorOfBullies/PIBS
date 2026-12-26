@@ -14,7 +14,8 @@ export class HumanLibrary {
     const pkg = await engine.loadHumanPackage(base);
     installMorphs(engine, pkg);
     let pack = { items: new Map(), list: [] };
-    const packB64 = opts.packB64 || (opts.packUrl ? await packB64FromUrl(opts.packUrl) : null);
+    let packB64 = opts.packB64 || null;
+    if (!packB64 && opts.packUrl) { try { packB64 = await packB64FromUrl(opts.packUrl); } catch (e) { console.error('pack fetch', e); } }
     if (packB64) { st('Распаковка пака мешей (одежда, бельё, борода…)'); try { pack = await loadPack(packB64); } catch (e) { console.error('pack', e); } }
     return new HumanLibrary(engine, pkg, base, opts, pack);
   }

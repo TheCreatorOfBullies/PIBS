@@ -582,7 +582,8 @@ export class Character {
     const B = Character._bake || (Character._bake = Character._initBake());
     const size = Character.bakeSize || 2048;
     if (!this.rtC) { const o = { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false, colorSpace: THREE.NoColorSpace }; this.rtC = new THREE.WebGLRenderTarget(size, size, o); this.rtS = new THREE.WebGLRenderTarget(size >> 1, size >> 1, { ...o }); this.rtC.texture.anisotropy = 8; }
-    B.mesh.geometry = this.avatar.body.geometry;
+    const bg = this.avatar.body.geometry;
+    if (B.mesh.geometry !== bg) { B.mesh.geometry = bg; B.mesh.updateMorphTargets(); }
     const M = B.blob, U = M.uniforms; const N = 36;
     for (let i = 0; i < N; i++) { const b = list[i]; if (b) { U.uA.value[i].copy(b.A); U.uB.value[i].copy(b.B); U.uC.value[i].set(...b.col); U.uQ.value[i].set(b.r, b.a, b.mode, b.d); } else U.uQ.value[i].set(1, 0, 0, 0); }
     U.uCount.value = list.length;
@@ -860,7 +861,7 @@ export class Character {
     if (this._skipSolve) { this._aFromTarget(); this._skipSolve = false; } else this._solve();
     if (Object.keys(this.ctrl.ik).length && !(this.rag && this.rag.active)) { this._applyPose(dt, true); this._applyIK(); this._solve(); }
     this._applyPose(dt); this._reactStep(dt); this._physics(dt); this._blink(dt); this._fxStep(dt);
-    if (this.paintDirty && !this._busy) { const now = performance.now(); if (!this._lastBake || now - this._lastBake >= 120) { this._lastBake = now; try { this.bakePaint(); } catch (e) { console.warn('bake', e); this.paintDirty = false; this._bakeErr = 'краска: ' + String(e && e.message || e).slice(0, 60); } } }
+    if (this.paintDirty && !this._busy) { const now = performance.now(); if (!this._lastBake || now - this._lastBake >= 120) { this._lastBake = now; try { this.bakePaint(); } catch (e) { console.warn('bake', e); this.paintDirty = false; this._bakeErr = 'краска: ' + String(e && e.message || e).slice(0, 110); } } }
   }
 
    

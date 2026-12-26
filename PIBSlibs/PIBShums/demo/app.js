@@ -213,20 +213,20 @@ function presetCard(kind, group, p, frame, on, pick) {
 function magHair(st, sex) { try { const hs = lib.catalog.hair || []; const want = sex === 'f' ? /long|длин/i : /short|корот/i; const h = hs.find(x => want.test(x.id + ' ' + (x.label || '')) && (sex === 'f' ? x.fit !== 'male' : x.fit !== 'female')) || hs.find(x => x.fit === sex) || hs[0]; if (h) st.hair = h.id; } catch (e) {} }
 function magOutfit(st, sex) { try { const cs = lib.catalog.clothes || []; const o = cs.find(c => c.slot === 'outfit' && c.fit === sex) || cs.find(c => c.slot === 'outfit' && c.fit !== 'male' && c.fit !== 'female') || cs.find(c => c.slot === 'outfit'); if (o) { st.clothes.outfit = o.id; st.wear.top = null; st.wear.bottom = null; } const sh = cs.find(c => c.slot === 'shoes' && c.fit === sex) || cs.find(c => c.slot === 'shoes'); if (sh) st.clothes.shoes = sh.id; } catch (e) {} }
 const MAG = [
-  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', dek: 'Первый выпуск: тело, лицо, кожа и всё, с чего начинается персонаж', c1: '#31506e', c2: '#182635', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
+  { v: 'v0.0.1', no: '01', title: 'Собираем человека с нуля', cover: ['Собираем', 'человека', 'с нуля'], dek: 'Первый выпуск: тело, лицо, кожа и всё, с чего начинается персонаж', c1: '#31506e', c2: '#182635', sex: 'm', dress: st => { st.wear.uw = 'uw_trunks1'; magHair(st, 'm'); },
     text: [
       'Это первая версия редактора, и с него всё начинается. Соберите человека с нуля: тело, лицо, кожу, причёску и одежду — всё в одном месте, на одном экране.',
       'Начните с вкладки «Модель»: пол, происхождение и телосложение задают основу. Дальше — «Тело» и «Лицо»: почти всё там двигается ползунками, от ширины плеч до формы носа. А картинки в окошках показывают, как это будет выглядеть, ещё до того, как вы что-то нажали.',
       'Кожа живёт отдельной вкладкой: тон, веснушки, родинки, румянец. Родинку можно поставить пальцем прямо на тело — для этого в разделе «Кожа» есть специальная кнопка. Кликнули по телу — родинка появилась.',
       'На обложке — самый базовый вариант: мужчина в плавках. Это как чистый лист: дальше уже ваши фантазии.'
     ] },
-  { v: 'v0.0.2', no: '02', title: 'На сцене двое', dek: 'Второй персонаж, позы и простые сцены между героями', c1: '#7a4453', c2: '#2c161e', sex: 'f', dress: st => { magOutfit(st, 'f'); magHair(st, 'f'); },
+  { v: 'v0.0.2', no: '02', title: 'На сцене двое', cover: ['На сцене', 'двое'], dek: 'Второй персонаж, позы и простые сцены между героями', c1: '#7a4453', c2: '#2c161e', sex: 'f', dress: st => { magOutfit(st, 'f'); magHair(st, 'f'); },
     text: [
       'Со второго выпуска на сцене может быть двое. Нажмите «Добавить второго NPC» — и рядом появится второй человек, со своей внешностью и одеждой. Двоих можно ставить по отдельности, и каждый — свой маленький мир.',
       'Между героями теперь бывают простые сцены: разговор, рукопожатие, борьба и даже массаж. Ищите их во вкладке «Взаимодействие». Когда сцена надоест — кнопка «Стоп» возвращает всех в обычный вид.',
       'В верхней панели появились быстрые позы: встаньте в базовую, посмотрите на героя снизу, сверху или сбоку. А хороший вид можно унести с собой — кнопка со снимком сохраняет картинку.'
     ] },
-  { v: 'v0.0.3', no: '03', title: 'Мелочи, которые видны', dek: 'Тёмная тема, аккуратный вид на телефоне и этот самый журнал', c1: '#46604a', c2: '#1a2a1e', sex: 'm', dress: st => { magOutfit(st, 'm'); magHair(st, 'm'); },
+  { v: 'v0.0.3', no: '03', title: 'Мелочи, которые видны', cover: ['Мелочи,', 'которые', 'видны'], dek: 'Тёмная тема, аккуратный вид на телефоне и этот самый журнал', c1: '#46604a', c2: '#1a2a1e', sex: 'm', dress: st => { magOutfit(st, 'm'); magHair(st, 'm'); },
     text: [
       'Этот выпуск — про вещи, которые по отдельности не бросаются в глаза, но без них уже тесно.',
       'У редактора появилась тёмная тема: значок луны вверху панели. Интерфейс стал аккуратнее на телефоне — всё нужное под рукой, а лишнее больше не путается под ногами.',
@@ -243,10 +243,16 @@ function coverThumb(issue) {
         if (!pv) { pv = new Character(lib); pv._lite = true; pv.bakeSize = 512; pv.group.position.set(0, 0, 0); pvScene.add(pv.group); pv.setAnimation('base'); }
         const st = HL.makeState(issue.sex, issue.race || 'european', issue.build || 'slim');
         try { issue.dress && issue.dress(st); } catch (e) {}
-        await pv.loadState(st); pv.setAnimation('base', { force: true }); for (let i = 0; i < 3; i++) pv.update(.016);
-        const tg = pv.bonePos('Hips').setY(pv.height * 0.5);
+        await pv.loadState(st);
+        try {
+          const fem = sexOf(pv) === 'f';
+          const clip = await Promise.race([HL.loadMocap(fem ? 'feminine' : 'masculine', fem ? 'F_Standing_Idle_001' : 'M_Standing_Idle_001'), new Promise((_, rej) => { const t = setTimeout(() => rej(new Error('cover clip timeout')), 6000); if (t && t.unref) t.unref(); })]);
+          pv.setAnimation('clip', { clip, force: true });
+          for (let i = 0; i < 70; i++) pv.update(.016);
+        } catch (e) { pv.setAnimation('idle', { force: true }); for (let i = 0; i < 10; i++) pv.update(.016); }
+        const tg = pv.bonePos('Hips').setY(pv.height * 0.72);
         const cam = new THREE.PerspectiveCamera(26, 540 / 760, .01, 20);
-        cam.position.copy(tg).add(new V3(0, .04, pv.height * 2.4 * pv.F)); cam.lookAt(tg);
+        cam.position.set(tg.x + pv.height * 0.22, tg.y + pv.height * 0.03, tg.z + pv.height * 1.32 * pv.F); cam.lookAt(tg);
         const old = renderer.getRenderTarget(), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha();
         renderer.setRenderTarget(coverRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(pvScene, cam); renderer.setClearColor(oc, oa);
         const buf = new Uint8Array(540 * 760 * 4); renderer.readRenderTargetPixels(coverRT, 0, 0, 540, 760, buf); renderer.setRenderTarget(old);
@@ -270,20 +276,21 @@ const magGhost = el('div', { class: 'mag-ghost' }, '01');
 const magHead = el('h1', { class: 'mag-headline' });
 const magDek = el('p', { class: 'mag-dek' });
 const magVer = el('span', { class: 'mag-ver' });
-const magVer2 = el('span', { class: 'mag-ver' });
+const magVer2 = el('div', { class: 'mag-kick' });
+const magMastSub = el('span', {});
 const magCount = el('span', { class: 'mag-count' });
 const magTitle2 = el('h2', { class: 'mag-title2' });
 const mag = el('div', { id: 'mag' },
   el('div', { class: 'mag-page mag-cover' },
     magGhost,
-    el('div', { class: 'mag-top' }, el('span', { class: 'mag-mast' }, 'HUMANVAULT'), el('span', { class: 'mag-mastsub' }, 'журнал обновлений')),
-    el('div', { class: 'mag-headwrap' }, magVer, magHead, magDek),
+    el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений · ', magMastSub)),
+    el('div', { class: 'mag-headwrap' }, magVer, magHead, el('div', { class: 'mag-rule' }), magDek),
     magImg,
-    el('div', { class: 'mag-foot' }, el('span', { class: 'mag-dots' }, MAG.map((m, i) => { const d = el('button', { class: 'mag-dot', 'aria-label': m.v, onclick: () => magGo(i, 0) }); magDots.push(d); return d; })), magCount, el('span', { class: 'mag-hint' }, 'вправо — что внутри · вверх — другой выпуск'))),
+    el('div', { class: 'mag-foot' }, el('span', { class: 'mag-dots' }, MAG.map((m, i) => { const d = el('button', { class: 'mag-dot', 'aria-label': m.v, onclick: () => magGo(i, 0) }); magDots.push(d); return d; })), magCount, el('span', { class: 'mag-hint' }, 'вправо — что внутри · вверх — выпуск'))),
   el('div', { class: 'mag-page mag-text' },
     el('div', { class: 'mag-textin' },
-      el('div', { class: 'mag-top' }, el('span', { class: 'mag-mast' }, 'HUMANVAULT'), el('span', { class: 'mag-mastsub' }, 'журнал обновлений')),
-      magVer2, magTitle2, magParas,
+      el('div', { class: 'mag-mastwrap' }, el('div', { class: 'mag-mast' }, 'HumanVault'), el('div', { class: 'mag-mastsub' }, 'журнал обновлений')),
+      magVer2, magTitle2, el('div', { class: 'mag-trule' }), magParas,
       el('div', { class: 'mag-nav' },
         el('button', { class: 'mag-btn', onclick: () => magSetPage(0) }, '← обложка'),
         el('button', { class: 'mag-btn', onclick: () => magGo(magI + 1, 0) }, 'следующий выпуск ↑')))),
@@ -293,8 +300,8 @@ function magRestart() { for (const n of [magHead, magDek, magParas]) { n.classLi
 function renderMag() {
   const m = MAG[magI];
   mag.style.setProperty('--mag1', m.c1); mag.style.setProperty('--mag2', m.c2);
-  magGhost.textContent = m.no; magHead.textContent = m.title; magDek.textContent = m.dek; magVer.textContent = m.v;
-  magTitle2.textContent = m.title; magVer2.textContent = m.v;
+  magGhost.textContent = m.no; magHead.innerHTML = m.cover.join('<br>'); magDek.textContent = m.dek; magVer.textContent = m.v; magMastSub.textContent = m.v;
+  magTitle2.innerHTML = m.cover.join('<br>'); magVer2.textContent = 'Что внутри · ' + m.v;
   magCount.textContent = m.no + ' / ' + String(MAG.length).padStart(2, '0');
   magDots.forEach((d, i) => d.classList.toggle('on', i === magI));
   magParas.replaceChildren(...m.text.map(t => el('p', {}, t)));

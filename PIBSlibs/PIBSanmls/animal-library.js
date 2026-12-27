@@ -1,0 +1,431 @@
+// PIBSanmls animal avatar: loads a sourced (Quaternius CC0) skinned GLB,
+// normalises it to the catalog size, plays ONLY the author's own clips
+// (idle/walk/run/eat/attack/death/jump/swim...) and drives a small
+// behaviour brain: wander, graze, flee, follow, stalk, charge, swim laps.
+// Locomotion is in-place in the clips — the avatar root moves, turns and
+// gets separated by the shared world (PIBSlibs/shared-world.js).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const _loader = new GLTFLoader();
+const _cache = new Map();
+function loadGLTF(url) {
+  if (!_cache.has(url)) _cache.set(url, _loader.loadAsync(url));
+  return _cache.get(url);
+}
+/** True visual bbox of a skinned model: replicates the skinning shader math
+ *  on sampled vertices. Needed because Quaternius GLBs ship with wild
+ *  authored scales (root ×100, armature ×100, geometry ~0.05) — plain
+ *  Box3.setFromObject on geometry gives nonsense for these. */
+function skinnedBBox(root) {
+  const min = new THREE.Vector3(1e9, 1e9, 1e9), max = new THREE.Vector3(-1e9, -1e9, -1e9);
+  const v = new THREE.Vector3(), tmp = new THREE.Vector3(), acc = new THREE.Vector3();
+  let found = false;
+  root.traverse(o => {
+    if (!o.isSkinnedMesh || !o.skeleton) return;
+    const sk = o.skeleton; sk.update();
+    const geo = o.geometry, pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+    if (!pos || !si || !sw) return;
+    found = true;
+    const bm = sk.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, sk.boneInverses[i]));
+    const step = Math.max(1, Math.floor(pos.count / 900));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.bindMatrix);
+      acc.set(0, 0, 0);
+      for (let j = 0; j < 4; j++) {
+        const bi = si.getComponent(i, j), bw = sw.getComponent(i, j);
+        if (!bw) continue;
+        tmp.copy(v).applyMatrix4(bm[bi]);
+        acc.addScaledVector(tmp, bw);
+      }
+      acc.applyMatrix4(o.bindMatrixInverse).applyMatrix4(o.matrixWorld);
+      min.min(acc); max.max(acc);
+    }
+  });
+  if (!found || !isFinite(min.x)) {
+    const b = new THREE.Box3().setFromObject(root);
+    return { min: b.min.clone(), max: b.max.clone() };
+  }
+  return { min, max };
+}
+
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function classifyClip(name) {
+  const s = name.split('|').pop().toLowerCase();
+  if (/death|die/.test(s)) return 'death';
+  if (/attack|bite|headbutt|kick/.test(s)) return 'attack';
+  if (/hitreact|hit/.test(s)) return 'hit';
+  if (/swim/.test(s)) return /fast|impulse/.test(s) ? 'swimFast' : 'swim';
+  if (/eat/.test(s)) return 'eat';
+  if (/gallop(?!_jump)|(^|_)run/.test(s)) return 'run';
+  if (/jump/.test(s)) return 'jump';
+  if (/walk/.test(s)) return /slow/.test(s) ? 'walkSlow' : 'walk';
+  if (/idle/.test(s)) return /headlow/.test(s) ? 'idleLow' : 'idle';
+  return 'other';
+}
+
+export class AnimalAvatar {
+  constructor(entry, variant, opts = {}) {
+    this.kind = 'animal';
+    this.entry = entry;
+    this.variant = variant;
+    this.group = new THREE.Group();
+    this.group.name = 'animal-' + entry.id;
+    this.params = { size: 1, length: 1, heightMul: 1, age: 1, tint: null, ...(opts.params || {}) };
+    this.state = 'idle';           // idle|walk|run|eat|follow|flee|charge|swim|attack|manual
+    this.heading = rand(0, Math.PI * 2);
+    this.yawFix = 0;
+    this.vel = new THREE.Vector3();
+    this.target = new THREE.Vector3();
+    this.thinkT = rand(0, 0.5);
+    this.stateT = 0;
+    this.threat = null; this.threatT = 0;
+    this.follow = null; this.followT = 0;
+    this.manual = null;
+    this.hopT = -1;
+    this.speedNow = 0;
+    this.group.userData.actor = this;
+    this._tmpA = new THREE.Vector3(); this._tmpB = new THREE.Vector3();
+  }
+
+  get radius() { return this._radius || this.entry.radius || 0.4; }
+  get pos() { return this.group.position; }
+  get clipNames() { return this._clipNames || []; }
+
+  async load(url) {
+    const gltf = await loadGLTF(url);
+    const model = SkeletonUtils.clone(gltf.scene);
+    this._mats = [];
+    model.traverse(o => {
+      if (o.isMesh) {
+        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+        if (o.material) {
+          o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+          (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.userData._origColor = m.color ? m.color.clone() : null; this._mats.push(m); });
+        }
+      }
+    });
+    this.model = model;
+    this.body = new THREE.Group();       // scale/offset wrapper
+    this.body.add(model);
+    this.group.add(this.body);
+
+    this._authoredRootScale = model.scale.clone();
+
+    // Animation mixer — author's clips, untouched. Root motion: Quaternius
+    // clips are in-place (only body bob/sway tracks), so we just play them.
+    this.mixer = new THREE.AnimationMixer(model);
+    this.actions = {}; this.idles = [];
+    this._clipNames = [];
+    for (const clip of gltf.animations || []) {
+      const short = clip.name.split('|').pop();
+      this._clipNames.push(short);
+      const act = this.mixer.clipAction(clip);
+      const key = classifyClip(clip.name);
+      act.userData = { key, short };
+      if (key === 'idle') this.idles.push(act);
+      if (!this.actions[key]) this.actions[key] = act;
+    }
+    this._cur = null;
+    this.mixer.addEventListener('finished', e => {
+      if (this._oneShot && e.action === this._oneShot) { this._oneShot = null; this.stateT = 0; this._resumeState(); }
+    });
+
+    // Measure the TRUE visual size & facing in authored space (idle pose).
+    this.play('idle');
+    this.mixer.update(0.001);
+    this.group.updateMatrixWorld(true);
+    const vis = skinnedBBox(model);
+    this._vis = vis;
+    const size = vis.max.clone().sub(vis.min);
+    const fitLen = Math.max(size.x, size.z);
+    this._scaleBase = (this.entry.fit === 'length' ? (this.entry.length || 1) / Math.max(fitLen, 1e-9) : (this.entry.height || 1) / Math.max(size.y, 1e-9));
+
+    // Forward axis from the bind pose: head bone vs body bone (world, detached).
+    const findBone = names => { for (const n of names) { const o = model.getObjectByName(n); if (o) return o; } return null; };
+    const headO = findBone(['Head_end', 'Head']) || model.getObjectByName('head');
+    const bodyO = findBone(['Body', 'Torso', 'root', 'Root', 'Hips']);
+    if (headO && bodyO) {
+      const hp = headO.getWorldPosition(new THREE.Vector3());
+      const bp = bodyO.getWorldPosition(new THREE.Vector3());
+      const fx = hp.x - bp.x, fz = hp.z - bp.z;
+      if (Math.hypot(fx, fz) > 1e-9) { this.yawFix = -Math.atan2(fx, fz); this._fwdX = Math.abs(fx) > Math.abs(fz); }
+    }
+
+    this.applyParams();
+    return this;
+  }
+
+  applyParams() {
+    if (!this.model) return;
+    const p = this.params, e = this.entry;
+    const ageS = 0.55 + 0.45 * clamp(p.age, 0, 1);
+    const s = this._scaleBase * p.size * ageS;
+    const ar = this._authoredRootScale || new THREE.Vector3(1, 1, 1);
+    const lm = (this.variant && this.variant.lengthMul) || 1;
+    const sx = ar.x * s * (this._fwdX ? p.length * lm : 1);
+    const sy = ar.y * s * p.heightMul * (0.88 + 0.12 * clamp(p.age, 0, 1));
+    const sz = ar.z * s * (this._fwdX ? 1 : p.length * lm);
+    this.model.scale.set(sx, sy, sz);
+    // body wrapper recentres the measured authored visual bbox on the group
+    // origin (feet on y=0). Visual size scales ~linearly with root scale.
+    const rel = { x: sx / ar.x, y: sy / ar.y, z: sz / ar.z };
+    const vis = this._vis;
+    if (vis) {
+      const cx = (vis.min.x + vis.max.x) / 2, cz = (vis.min.z + vis.max.z) / 2;
+      this.body.position.set(-cx * rel.x, -vis.min.y * rel.y, -cz * rel.z);
+    }
+    this._radius = Math.max(0.12, (e.radius || 0.4) * p.size * ageS);
+    // tint multiplies the author's colours (vertex-colour materials multiply too)
+    const tint = p.tint ? new THREE.Color(p.tint) : null;
+    for (const m of this._mats) if (m.color && m.userData._origColor) m.color.copy(m.userData._origColor).multiply(tint || new THREE.Color(1, 1, 1));
+    if (tint === null && this.variant && this.variant.tint) {
+      const vt = new THREE.Color(this.variant.tint);
+      for (const m of this._mats) if (m.color && m.userData._origColor) m.color.copy(m.userData._origColor).multiply(vt);
+    }
+  }
+
+  setParams(patch) { Object.assign(this.params, patch); this.applyParams(); }
+
+  _playAction(act, fade = 0.3, oneShot = false) {
+    if (!act || this._cur === act) { if (act) this._cur = act; return; }
+    const prev = this._cur;
+    act.reset();
+    act.setLoop(oneShot ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+    act.clampWhenFinished = oneShot;
+    act.enabled = true;
+    act.setEffectiveWeight(1);
+    act.fadeIn(fade);
+    if (prev) prev.fadeOut(fade);
+    this._cur = act;
+    this._oneShot = oneShot ? act : null;
+  }
+  play(key, fade = 0.3) {
+    if (key === 'idle' && this.idles.length) { const a = this.idles[Math.floor(Math.random() * this.idles.length)]; this._playAction(a, fade); return a; }
+    const a = this.actions[key] || this.actions.idle || this.idles[0];
+    this._playAction(a, fade);
+    return a;
+  }
+  playClipByName(short, fade = 0.3) {
+    for (const k in this.actions) { const a = this.actions[k]; if (a.userData.short === short) { this.manual = { act: a, short }; this.state = 'manual'; this._playAction(a, fade, a.userData.key === 'attack' || a.userData.key === 'death' || a.userData.key === 'jump' || a.userData.key === 'hit'); return true; } }
+    for (const a of this.idles) if (a.userData.short === short) { this.manual = { act: a, short }; this.state = 'manual'; this._playAction(a, fade); return true; }
+    return false;
+  }
+
+  _resumeState() {
+    if (this.manual && this._cur === this.manual.act && this._cur.isRunning?.()) return;
+    this.manual = null;
+    const want = this.state === 'eat' ? 'eat' : (this.state === 'walk' || this.state === 'follow') ? 'walk' : this.state === 'run' || this.state === 'flee' || this.state === 'charge' ? 'run' : this.entry.temperament === 'fish' ? 'swim' : 'idle';
+    this.play(want, 0.25);
+  }
+
+  /** External stimulus: a human/animal poked it. Reaction depends on temperament. */
+  poke(fromPos, strength = 1) {
+    this.manual = null;
+    const t = this.entry.temperament;
+    const threat = fromPos ? fromPos.clone() : this.pos.clone();
+    if (t === 'fish') { this._fishFast = 2.5; return; }
+    const roll = Math.random();
+    if (t === 'predator' && roll < (this.entry.id === 'wolf' ? 0.35 : 0.55)) {
+      this.state = 'charge'; this.stateT = 0; this.threat = threat; this.threatT = 3;
+      this.target.copy(threat);
+    } else if (t === 'bold' && roll < 0.7) {
+      this.state = 'charge'; this.stateT = 0; this.threat = threat; this.threatT = 3; this.target.copy(threat);
+    } else if (t === 'pet') {
+      this._hop();
+    } else if (t === 'curious') {
+      this.state = 'walk'; this.stateT = 0; this.target.copy(threat); this._approach = true;
+    } else {
+      this.state = 'flee'; this.stateT = 0; this.threat = threat; this.threatT = rand(1.8, 3) * strength;
+    }
+    this.thinkT = 0;
+  }
+
+  _hop() { if (this.hopT < 0) { this.hopT = 0; const a = this.actions.jump || this.actions.idle; if (a) this._playAction(a, 0.15, true); } }
+
+  _steer(dt, tx, tz, speed) {
+    const dx = tx - this.pos.x, dz = tz - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 1e-4) {
+      const want = Math.atan2(dx, dz);
+      const turn = clamp(wrapPi(want - this.heading), -2.4 * dt, 2.4 * dt);
+      this.heading += turn;
+      const align = Math.max(0, Math.cos(wrapPi(want - this.heading)));
+      this.speedNow = speed * (0.35 + 0.65 * align);
+      this.pos.x += Math.sin(this.heading) * this.speedNow * dt;
+      this.pos.z += Math.cos(this.heading) * this.speedNow * dt;
+    } else this.speedNow = 0;
+    return dist;
+  }
+
+  update(dt, world) {
+    if (!this.mixer) return;
+    this.stateT += dt;
+    this.thinkT -= dt;
+    if (this.threatT > 0) this.threatT -= dt;
+    if (this.followT > 0) this.followT -= dt; else this.follow = null;
+    if (this._fishFast > 0) this._fishFast -= dt;
+
+    const isFish = this.entry.temperament === 'fish';
+    if (isFish && world && world.pond) {
+      const P = world.pond;
+      this._orbit = (this._orbit ?? rand(0, 6.28)) + dt * ((this._fishFast > 0 ? this.entry.gait.run : this.entry.gait.walk) * this.params.size) / Math.max(0.5, P.orbitR || P.r * 0.6);
+      const R = (P.orbitR || P.r * 0.6) * (0.8 + 0.3 * Math.sin(this._orbit * 0.7 + (this._seed = this._seed ?? rand(0, 9))));
+      const nx = P.x + Math.cos(this._orbit) * R, nz = P.z + Math.sin(this._orbit) * R;
+      const dx = nx - this.pos.x, dz = nz - this.pos.z;
+      const want = Math.atan2(dx, dz);
+      this.heading += clamp(wrapPi(want - this.heading), -3 * dt, 3 * dt);
+      this.pos.x += Math.sin(this.heading) * (this._fishFast > 0 ? this.entry.gait.run : this.entry.gait.walk) * dt;
+      this.pos.z += Math.cos(this.heading) * (this._fishFast > 0 ? this.entry.gait.run : this.entry.gait.walk) * dt;
+      this.pos.y = P.y + Math.sin(this.orbitPhase = (this.orbitPhase || 0) + dt * 2) * 0.04;
+      this.group.rotation.set(0, this.heading + this.yawFix, 0);
+      if (!this.manual) this.play(this._fishFast > 0 ? 'swimFast' : 'swim', 0.3);
+      this.mixer.update(dt);
+      return;
+    }
+
+    // --- brain tick ---
+    if (this.thinkT <= 0 && !this.manual) {
+      this.thinkT = rand(0.5, 1.4);
+      this._brainTick(world);
+    }
+
+    // --- act on state ---
+    const gait = this.entry.gait || { walk: 1.4, run: 5 };
+    let clipWant = null;
+    if (this.manual) {
+      // user-triggered clip plays; locomotion paused
+      this.speedNow = 0;
+      clipWant = null;
+    } else if (this.state === 'flee' && this.threat) {
+      const dx = this.pos.x - this.threat.x, dz = this.pos.z - this.threat.z;
+      const L = Math.hypot(dx, dz) || 1;
+      this._steer(dt, this.pos.x + dx / L * 4, this.pos.z + dz / L * 4, gait.run * this.params.size);
+      clipWant = 'run';
+      if (this.threatT <= 0) { this.state = 'idle'; this.stateT = 0; }
+    } else if (this.state === 'charge') {
+      const d = this._steer(dt, this.target.x, this.target.z, gait.run * 1.05 * this.params.size);
+      clipWant = this.actions.run ? 'run' : 'attack';
+      if (d < 0.9 || this.stateT > 2.2) {
+        this.state = 'attack'; this.stateT = 0;
+        const a = this.actions.attack;
+        if (a) this._playAction(a, 0.12, true);
+        this.vel.set(Math.sin(this.heading) * gait.run * 0.7, 0, Math.cos(this.heading) * gait.run * 0.7);
+      }
+    } else if (this.state === 'attack') {
+      this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
+      this.vel.multiplyScalar(Math.max(0, 1 - dt * 3));
+      clipWant = null; // attack action keeps playing (one-shot)
+      if (this.stateT > 1.2) { this.state = 'idle'; this.stateT = 0; this._resumeState(); }
+    } else if (this.state === 'follow' && this.follow) {
+      const fp = this.follow.pos || this.follow.group?.position;
+      if (fp) {
+        const dx = fp.x - this.pos.x, dz = fp.z - this.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.6) {
+          const sp = d > 5 ? gait.run : gait.walk;
+          this._steer(dt, fp.x, fp.z, sp * this.params.size);
+          clipWant = d > 5 ? 'run' : 'walk';
+        } else { this.speedNow = 0; clipWant = 'idle'; }
+      }
+    } else if (this.state === 'walk') {
+      const d = this._steer(dt, this.target.x, this.target.z, gait.walk * this.params.size);
+      clipWant = 'walk';
+      if (d < 0.5 || this.stateT > 14) { this.state = 'idle'; this.stateT = 0; this._approach = false; }
+    } else if (this.state === 'run') {
+      const d = this._steer(dt, this.target.x, this.target.z, gait.run * this.params.size);
+      clipWant = 'run';
+      if (d < 0.6 || this.stateT > 12) { this.state = 'idle'; this.stateT = 0; }
+    } else if (this.state === 'eat') {
+      this.speedNow = 0;
+      clipWant = this.actions.eat ? 'eat' : 'idleLow';
+      if (this.stateT > rand(2.2, 4)) { this.state = 'idle'; this.stateT = 0; }
+    } else {
+      this.speedNow = 0;
+      clipWant = 'idle';
+      if (this.stateT > rand(3, 7) && Math.random() < 0.25) this._hop();
+    }
+    if (clipWant && !this.manual && this.state !== 'attack') this.play(clipWant, 0.3);
+
+    // world bounds: stay inside the shared field
+    if (world && world.boundsR) {
+      const d = Math.hypot(this.pos.x, this.pos.z);
+      if (d > world.boundsR) {
+        this.target.set(-this.pos.x * 0.4, 0, -this.pos.z * 0.4);
+        this.state = 'walk'; this.stateT = 0; this.thinkT = Math.max(this.thinkT, 1);
+      }
+    }
+
+    // hop arc (jump clip flourish) + heading apply
+    if (this.hopT >= 0) {
+      this.hopT += dt * 1.8;
+      const gy = world ? world.groundHeight(this.pos.x, this.pos.z) : 0;
+      const arc = this.hopT < 1 ? Math.sin(this.hopT * Math.PI) * 0.22 * this.params.size : 0;
+      this.pos.y = gy + arc;
+      if (this.hopT >= 1) this.hopT = -1;
+    } else {
+      this.pos.y = world ? world.groundHeight(this.pos.x, this.pos.z) : 0;
+    }
+    this.group.rotation.set(0, this.heading + this.yawFix, 0);
+    this.mixer.update(dt);
+  }
+
+  _brainTick(world) {
+    const t = this.entry.temperament;
+    const nearHuman = world ? world.nearestActor(this.pos, 'human', 12) : null;
+    const roll = Math.random();
+
+    if (this.threatT > 0) return; // fleeing/charging already decided by poke()
+
+    // pet / curious: stick to people
+    if ((t === 'pet' || t === 'curious') && nearHuman) {
+      if (!this.follow || this.state === 'idle') { this.follow = nearHuman; this.followT = Math.max(this.followT, 6); }
+      if (this.follow) { this.state = 'follow'; this.stateT = 0; return; }
+    }
+    // predator: stalk the nearest non-predator actor; attack if very close & provoked-ish
+    if (t === 'predator') {
+      const prey = world ? world.nearestActor(this.pos, 'any', 14, a => a !== this && a.entry?.temperament !== 'predator' && a.kind !== 'prop') : null;
+      if (prey && roll < 0.55) {
+        this.state = 'walk'; this.stateT = 0;
+        this.target.copy(prey.pos).add(this._tmpA.set(rand(-1, 1), 0, rand(-1, 1)));
+        return;
+      }
+      if (nearHuman && nearHuman.pos.distanceTo(this.pos) < 2.2 && roll < 0.3) {
+        this.state = 'charge'; this.stateT = 0; this.threat = nearHuman.pos.clone(); this.threatT = 2;
+        this.target.copy(nearHuman.pos);
+        return;
+      }
+      this.state = 'idle'; this.stateT = 0; return;
+    }
+    // prey & grazers: eat, wander near herd, flee from close predators/humans
+    const predatorNear = world ? world.nearestActor(this.pos, 'any', 4.5, a => a.entry?.temperament === 'predator') : null;
+    if (predatorNear && (t === 'prey' || t === 'docile')) {
+      this.state = 'flee'; this.stateT = 0; this.threat = predatorNear.pos.clone(); this.threatT = 2; return;
+    }
+    if (t === 'prey' || t === 'docile' || t === 'bold') {
+      if (roll < 0.45 && this.actions.eat) { this.state = 'eat'; this.stateT = 0; return; }
+      // herd cohesion: drift toward same-species neighbours
+      const herd = world ? world.herdCenter(this, 18) : null;
+      const B = (world && world.boundsR) || 12;
+      if (herd && roll < 0.75) { this.target.set(herd.x + rand(-2, 2), 0, herd.z + rand(-2, 2)); }
+      else { const a = rand(0, Math.PI * 2), r = rand(0, B * 0.8); this.target.set(Math.cos(a) * r, 0, Math.sin(a) * r); }
+      if (world && world.isPond && world.isPond(this.target.x, this.target.z)) this.target.multiplyScalar(0.5);
+      this.state = 'walk'; this.stateT = 0; return;
+    }
+    // fallback wander
+    const B = (world && world.boundsR) || 12;
+    const a = rand(0, Math.PI * 2), r = rand(0, B * 0.8);
+    this.target.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    this.state = roll < 0.7 ? 'walk' : 'idle'; this.stateT = 0;
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    for (const m of this._mats || []) m.dispose();
+    this.mixer?.stopAllAction();
+  }
+}

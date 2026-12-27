@@ -1,0 +1,351 @@
+// PIBS shared world — the bridge between the PIBShums (people) and
+// PIBSanmls (animals) libraries. One scene, one physics/actor registry:
+// humans and animals coexist, collide (capsule separation), wander with
+// their own brains, react to each other and can be poked by the user.
+// Also hosts the OBJ importer: weight-transferred onto a human body
+// (auto-rig by nearest body verts) or dropped into the world as a prop.
+import * as THREE from 'three';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { AnimalAvatar } from './PIBSanmls/animal-library.js';
+import { variantURL } from './PIBSanmls/catalog.js';
+import { loadMocap } from './PIBShums/human-library.js';
+
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+
+export class SharedWorld {
+  constructor(scene, opts = {}) {
+    this.scene = scene;
+    this.boundsR = opts.boundsR || 13;
+    this.pond = { x: 6.2, z: -5.2, r: 3.4, y: -0.04, orbitR: 2.1 };
+    this.actors = [];           // AnimalAvatar | human wrapper | prop wrapper
+    this.onTalk = null;         // (text, actor) => void — speech bubbles in UI
+    this.time = 0;
+  }
+
+  isPond(x, z) { const p = this.pond; return Math.hypot(x - p.x, z - p.z) < p.r; }
+  groundHeight(x, z) { return this.isPond(x, z) ? 0.02 : 0; }
+
+  async spawnAnimal(entry, variant, opts = {}) {
+    const av = new AnimalAvatar(entry, variant, opts);
+    await av.load(variantURL(variant));
+    const p = opts.pos || { x: rand(-3, 3), z: rand(-3, 3) };
+    av.pos.set(p.x, this.groundHeight(p.x, p.z), p.z);
+    av.group.userData.actor = av;
+    this.scene.add(av.group);
+    this.actors.push(av);
+    return av;
+  }
+
+  async spawnHuman(lib, opts = {}) {
+    const sex = opts.sex || 'm';
+    const ch = await lib.spawn(sex, this.scene, opts.race || 'european', opts.build || 'slim');
+    // dress by default: casual top + bottom + shoes + hair from the hums pack
+    if (opts.dress !== false) {
+      try {
+        const list = (lib.pack && lib.pack.list) || [];
+        const sexKey = sex === 'f' ? 'f' : 'm';
+        const pick = (cat, prefs) => {
+          const cands = list.filter(i => i.cat === cat && (i.sex === 'u' || i.sex === sexKey || i.sex === 'any'));
+          for (const p of prefs) { const hit = cands.find(i => p.test(i.id)); if (hit) return hit.id; }
+          return cands[0] ? cands[0].id : null;
+        };
+        const w = ch.state.wear;
+        w.top = pick('top', sexKey === 'f' ? [/tee/, /cami/, /tank/, /polo/] : [/tee/, /polo/, /tucked/, /shirt/]) || w.top;
+        w.bottom = pick('bottom', sexKey === 'f' ? [/shorts/, /jeans/, /skirt_long/, /cargo/] : [/cargo/, /jeans/, /pants/, /shorts/, /wool/]) || w.bottom;
+        w.uw = null;
+        const shoes = pick('shoes', [/sneak/, /shoe/, /boot/, /trainer/]);
+        if (shoes) w.shoes2 = shoes;
+        const hairs = (lib.catalog && lib.catalog.hair) || [];
+        const hair = hairs.find(h => /short|buzz|pixie|bob|crop|afro|bun|pony/i.test(h.id)) || hairs[0];
+        if (hair) ch.state.hair = hair.id;
+        await ch.commit();
+      } catch (e) { console.warn('world dress human', e); }
+    }
+    const p = opts.pos || { x: rand(-3, 3), z: rand(-3, 3) };
+    ch.group.position.set(p.x, 0, p.z);
+    ch.group.rotation.y = rand(0, Math.PI * 2);
+    const actor = {
+      kind: 'human', ch, group: ch.group, pos: ch.group.position, entry: null, radius: 0.38,
+      fem: (ch.state && ch.state.gender) === 1 || sex === 'f',
+      state: 'idle', stateT: rand(1, 3), target: new THREE.Vector3(p.x, 0, p.z),
+      heading: ch.group.rotation.y, clipName: null, clips: {}, worn: [],
+    };
+    ch.group.userData.actor = actor;
+    this.actors.push(actor);
+    this._humanClip(actor, 'idle');
+    return actor;
+  }
+
+  async _humanClip(actor, kind) {
+    if (actor.clips[kind]) { this._applyHumanClip(actor, kind); return actor.clips[kind]; }
+    const fem = actor.fem;
+    const name = kind === 'walk' ? (fem ? 'F_Walk_001' : 'M_Walk_001')
+      : kind === 'run' ? (fem ? 'F_Run_001' : 'M_Run_001')
+      : (fem ? 'F_Standing_Idle_001' : 'M_Standing_Idle_001');
+    try {
+      const clip = await loadMocap(fem ? 'feminine' : 'masculine', name);
+      actor.clips[kind] = clip;
+      this._applyHumanClip(actor, kind);
+      return clip;
+    } catch (e) {
+      console.warn('world human clip', kind, e);
+      this._applyHumanClip(actor, 'idleFallback');
+      return null;
+    }
+  }
+  _applyHumanClip(actor, kind) {
+    if (actor.clipName === kind) return;
+    actor.clipName = kind;
+    try {
+      if (kind === 'idleFallback') actor.ch.setAnimation('idle', { force: true });
+      else if (actor.clips[kind]) actor.ch.setAnimation('clip', { clip: actor.clips[kind], force: true });
+    } catch (e) { console.warn('human setAnimation', e); }
+  }
+  humanSay(actor, text) { if (this.onTalk) this.onTalk(text, actor); }
+
+  removeActor(actor) {
+    const i = this.actors.indexOf(actor);
+    if (i >= 0) this.actors.splice(i, 1);
+    if (actor.kind === 'animal') actor.dispose();
+    else if (actor.group) actor.group.removeFromParent();
+  }
+
+  nearestActor(pos, kind = 'any', maxDist = 1e9, filter = null) {
+    let best = null, bd = maxDist;
+    for (const a of this.actors) {
+      if (kind !== 'any' && a.kind !== kind) continue;
+      if (filter && !filter(a)) continue;
+      const p = a.pos || a.group.position;
+      const d = Math.hypot(p.x - pos.x, p.z - pos.z);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+  herdCenter(actor, radius) {
+    let x = 0, z = 0, n = 0;
+    for (const a of this.actors) {
+      if (a === actor || a.kind !== 'animal' || !a.entry || a.entry.id !== actor.entry.id) continue;
+      const p = a.pos;
+      if (Math.hypot(p.x - actor.pos.x, p.z - actor.pos.z) > radius) continue;
+      x += p.x; z += p.z; n++;
+    }
+    return n ? { x: x / n, z: z / n } : null;
+  }
+
+  pokeActor(actor, fromPos) {
+    if (!actor) return;
+    if (actor.kind === 'animal') actor.poke(fromPos);
+    else if (actor.kind === 'human') {
+      actor.state = 'idle'; actor.stateT = 0;
+      this._humanClip(actor, 'idle');
+    }
+  }
+
+  _humanThink(actor, dt) {
+    actor.stateT -= dt;
+    const g = actor.group;
+    if (actor.state === 'walk' || actor.state === 'run') {
+      const dx = actor.target.x - g.position.x, dz = actor.target.z - g.position.z;
+      const dist = Math.hypot(dx, dz);
+      const run = actor.state === 'run';
+      const clip = actor.clips[run ? 'run' : 'walk'];
+      const speed = ((clip && (clip.speed || clip.drift)) || (run ? 3.4 : 1.35)) * (actor.ch.s || 1);
+      if (dist < 0.45 || actor.stateT <= 0) {
+        actor.state = 'idle'; actor.stateT = rand(2, 6);
+        actor.clipName = null; this._humanClip(actor, 'idle');
+      } else {
+        const want = Math.atan2(dx, dz);
+        actor.heading += clamp(wrapPi(want - actor.heading), -2.2 * dt, 2.2 * dt);
+        g.position.x += Math.sin(actor.heading) * speed * dt;
+        g.position.z += Math.cos(actor.heading) * speed * dt;
+        g.rotation.y = actor.heading;
+        const need = run ? 'run' : 'walk';
+        if (actor.clipName !== need) { actor.clipName = null; this._humanClip(actor, need); }
+      }
+    } else if (actor.stateT <= 0) {
+      // idle done: wander off (sometimes hurrying), avoiding the pond
+      const run = Math.random() < 0.18;
+      let tx = 0, tz = 0, tries = 0;
+      do { const a = rand(0, Math.PI * 2), r = rand(0, this.boundsR * 0.8); tx = Math.cos(a) * r; tz = Math.sin(a) * r; } while (this.isPond(tx, tz) && ++tries < 6);
+      actor.target.set(tx, 0, tz);
+      actor.state = run ? 'run' : 'walk';
+      actor.stateT = run ? rand(4, 8) : rand(6, 14);
+      actor.clipName = null;
+      this._humanClip(actor, actor.state);
+    }
+  }
+
+  step(dt) {
+    if (!(dt > 0)) return;
+    this.time += dt;
+    for (const a of this.actors) {
+      if (a.kind === 'animal') a.update(dt, this);
+      else if (a.kind === 'human') { this._humanThink(a, dt); try { a.ch.update(dt); } catch (e) {} }
+    }
+    // capsule separation on XZ (the "nobody walks through anybody" rule)
+    const list = this.actors;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const A = list[i], B = list[j];
+        const pa = A.pos || A.group.position, pb = B.pos || B.group.position;
+        const fa = A.entry?.temperament === 'fish', fb = B.entry?.temperament === 'fish';
+        if (fa !== fb) continue; // fish stay in their pond plane
+        let dx = pb.x - pa.x, dz = pb.z - pa.z;
+        const rr = (A.radius || 0.4) + (B.radius || 0.4);
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr || d2 < 1e-10) continue;
+        const d = Math.sqrt(d2), push = (rr - d) / d * 0.5;
+        dx *= push; dz *= push;
+        const immA = A.kind === 'prop', immB = B.kind === 'prop';
+        if (!immA) { pa.x -= dx * (immB ? 2 : 1); pa.z -= dz * (immB ? 2 : 1); }
+        if (!immB) { pb.x += dx * (immA ? 2 : 1); pb.z += dz * (immA ? 2 : 1); }
+      }
+    }
+    // hard field bounds for land actors
+    for (const a of list) {
+      if (a.entry?.temperament === 'fish') continue;
+      const p = a.pos || a.group.position;
+      const d = Math.hypot(p.x, p.z);
+      if (d > this.boundsR + 2) { p.x *= (this.boundsR + 2) / d; p.z *= (this.boundsR + 2) / d; }
+      if (a.kind === 'animal') p.y = this.isPond(p.x, p.z) ? Math.max(p.y, this.pond.y) : p.y;
+    }
+  }
+
+  // ---- OBJ import -------------------------------------------------------
+  // mode 'wear': weight-transfer rig onto a human (nearest body verts ->
+  // their bone weights), dressed on the character's own skeleton.
+  // mode 'prop': plain mesh dropped into the world as a static obstacle.
+  async importOBJ(file, opts = {}) {
+    const text = await file.text();
+    const root = new OBJLoader().parse(text);
+    const meshes = [];
+    root.traverse(o => { if (o.isMesh) meshes.push(o); });
+    if (!meshes.length) throw new Error('В OBJ нет мешей');
+    const onStatus = opts.onStatus || (() => {});
+    if (opts.mode === 'wear') {
+      const actor = opts.human;
+      if (!actor || actor.kind !== 'human') throw new Error('Сначала создайте человека в мире');
+      return this._wearOBJ(meshes, actor, opts, onStatus);
+    }
+    return this._propOBJ(meshes, opts);
+  }
+
+  _wearOBJ(meshes, actor, opts, onStatus) {
+    const bodyMesh = actor.ch.avatar.body;
+    const bg = bodyMesh.geometry;
+    const bp = bg.attributes.position.array, siA = bg.attributes.skinIndex.array, swA = bg.attributes.skinWeight.array;
+    const bCount = bg.attributes.position.count;
+    const boneCount = (bodyMesh.skeleton && bodyMesh.skeleton.bones.length) || 64;
+    // body bbox (bind frame)
+    const bMin = [1e9, 1e9, 1e9], bMax = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < bCount; i++) for (let k = 0; k < 3; k++) { const v = bp[i * 3 + k]; if (v < bMin[k]) bMin[k] = v; if (v > bMax[k]) bMax[k] = v; }
+    // spatial hash over body bind verts
+    const cell = 0.06, hash = new Map();
+    const keyOf = (x, y, z) => Math.floor(x / cell) + ',' + Math.floor(y / cell) + ',' + Math.floor(z / cell);
+    for (let i = 0; i < bCount; i++) {
+      const k = keyOf(bp[i * 3], bp[i * 3 + 1], bp[i * 3 + 2]);
+      let arr = hash.get(k); if (!arr) { arr = []; hash.set(k, arr); } arr.push(i);
+    }
+    const nearest3 = (x, y, z) => {
+      let best = [];
+      for (let ring = 1; ring <= 3 && best.length < 3; ring++) {
+        const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
+        const cand = [];
+        for (let ix = cx - ring; ix <= cx + ring; ix++) for (let iy = cy - ring; iy <= cy + ring; iy++) for (let iz = cz - ring; iz <= cz + ring; iz++) {
+          const arr = hash.get(ix + ',' + iy + ',' + iz);
+          if (arr) for (const vi of arr) cand.push(vi);
+        }
+        best = cand.map(vi => {
+          const dx = bp[vi * 3] - x, dy = bp[vi * 3 + 1] - y, dz = bp[vi * 3 + 2] - z;
+          return { vi, d2: dx * dx + dy * dy + dz * dz };
+        }).sort((a, b) => a.d2 - b.d2).slice(0, 3);
+      }
+      if (!best.length) { // far from body: brute-force nearest three
+        const all = [];
+        for (let i = 0; i < bCount; i += 7) { const dx = bp[i * 3] - x, dy = bp[i * 3 + 1] - y, dz = bp[i * 3 + 2] - z; all.push({ vi: i, d2: dx * dx + dy * dy + dz * dz }); }
+        all.sort((a, b) => a.d2 - b.d2);
+        best = all.slice(0, 3);
+      }
+      return best;
+    };
+
+    const out = [];
+    const acc = new Float32Array(boneCount);
+    for (const mesh of meshes) {
+      const geo = mesh.geometry.clone();
+      const posA = geo.attributes.position;
+      geo.computeBoundingBox();
+      const gb = geo.boundingBox, gs = gb.getSize(new THREE.Vector3()), gc = gb.getCenter(new THREE.Vector3());
+      const sFit = ((bMax[1] - bMin[1]) / Math.max(gs.y, 1e-6)) * (opts.scaleFit || 1);
+      geo.scale(sFit, sFit, sFit);
+      geo.computeBoundingBox();
+      const gb2 = geo.boundingBox, gc2 = gb2.getCenter(new THREE.Vector3());
+      geo.translate((bMin[0] + bMax[0]) / 2 - gc2.x, bMin[1] - gb2.min.y + (opts.lift || 0), (bMin[2] + bMax[2]) / 2 - gc2.z);
+      const n = posA.count;
+      const sIdx = new Uint16Array(n * 4), sW = new Float32Array(n * 4);
+      const touched = [];
+      for (let i = 0; i < n; i++) {
+        const x = posA.getX(i), y = posA.getY(i), z = posA.getZ(i);
+        const near = nearest3(x, y, z);
+        let wsum = 0; const ws = near.map(nb => { const w = 1 / (nb.d2 + 1e-6); wsum += w; return w; });
+        touched.length = 0;
+        near.forEach((nb, k) => {
+          const w0 = ws[k] / wsum, vi = nb.vi;
+          for (let j = 0; j < 4; j++) {
+            const bw = swA[vi * 4 + j]; if (!bw) continue;
+            const bone = siA[vi * 4 + j];
+            if (!acc[bone]) touched.push(bone);
+            acc[bone] += bw * w0;
+          }
+        });
+        const top = touched.map(b => [b, acc[b]]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+        let tw = 0; for (const [, w] of top) tw += w;
+        if (tw <= 0) { top.push([0, 1]); tw = 1; }
+        top.forEach(([b, w], j) => { sIdx[i * 4 + j] = b; sW[i * 4 + j] = w / tw; });
+        for (const b of touched) acc[b] = 0;
+      }
+      geo.setAttribute('skinIndex', new THREE.BufferAttribute(sIdx, 4));
+      geo.setAttribute('skinWeight', new THREE.BufferAttribute(sW, 4));
+      const srcColor = mesh.material && mesh.material.color ? mesh.material.color.clone() : new THREE.Color(0x9aa7b5);
+      const mat = new THREE.MeshStandardMaterial({ color: srcColor, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide });
+      const sm = new THREE.SkinnedMesh(geo, mat);
+      sm.bind(bodyMesh.skeleton, bodyMesh.bindMatrix);
+      sm.frustumCulled = false;
+      sm.castShadow = true; sm.receiveShadow = true;
+      actor.ch.group.add(sm);
+      actor.worn.push(sm);
+      out.push(sm);
+    }
+    onStatus && onStatus('OBJ надет: автопривязка по ближайшим вершинам тела');
+    return out;
+  }
+
+  _propOBJ(meshes, opts) {
+    const group = new THREE.Group();
+    const holder = new THREE.Group();
+    holder.add(...meshes);
+    meshes.forEach(m => { m.castShadow = true; m.receiveShadow = true; });
+    const box = new THREE.Box3().setFromObject(holder);
+    const size = box.getSize(new THREE.Vector3());
+    const targetH = opts.height || 1.2;
+    const s = targetH / Math.max(size.y, 1e-6);
+    holder.scale.set(s, s, s);
+    const box2 = new THREE.Box3().setFromObject(holder);
+    const c = box2.getCenter(new THREE.Vector3());
+    holder.position.set(-c.x, -box2.min.y, -c.z);
+    group.add(holder);
+    const p = opts.pos || { x: 0, z: 0 };
+    group.position.set(p.x, this.groundHeight(p.x, p.z), p.z);
+    group.rotation.y = opts.yaw || 0;
+    this.scene.add(group);
+    const actor = {
+      kind: 'prop', group, radius: Math.max(size.x, size.z) * s * 0.5,
+      entry: null, pos: group.position, dispose() { group.removeFromParent(); },
+    };
+    group.userData.actor = actor;
+    this.actors.push(actor);
+    return actor;
+  }
+}

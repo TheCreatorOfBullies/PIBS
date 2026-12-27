@@ -1378,57 +1378,79 @@ class Character {
     const src = rec.mesh, geo = src.geometry, posA = geo.attributes.position;
     const n = posA.count, rest = Float32Array.from(posA.array);
     const idxA = geo.index.array;
-    const eset = new Set(), eu = [], ev = [];
+    const eset = new Set(), eu = [], ev = [], estiff = [], apex = new Map();
     for (let f = 0; f < idxA.length; f += 3) {
       const tri = [idxA[f], idxA[f + 1], idxA[f + 2]];
       for (let e = 0; e < 3; e++) {
         let a = tri[e], b = tri[(e + 1) % 3]; if (a > b) { const t = a; a = b; b = t; }
         const key = a * n + b;
-        if (!eset.has(key)) { eset.add(key); eu.push(a); ev.push(b); }
+        if (!eset.has(key)) { eset.add(key); eu.push(a); ev.push(b); estiff.push(1); }
+        let ap = apex.get(key); if (!ap) { ap = []; apex.set(key, ap); }
+        const opp = tri[(e + 2) % 3]; if (!ap.includes(opp)) ap.push(opp);
       }
+    }
+    // Shear (diagonal) constraints across quads: stop sleeves/skirts from
+    // collapsing and twisting into ragged tears under gravity.
+    const sset = new Set();
+    for (const [key, ap] of apex) {
+      if (ap.length !== 2) continue;
+      let a = ap[0], b = ap[1]; if (a > b) { const t = a; a = b; b = t; }
+      const sk = a * n + b;
+      if (a !== b && !sset.has(sk) && !eset.has(sk)) { sset.add(sk); eu.push(a); ev.push(b); estiff.push(0.45); }
     }
     const elen = new Float32Array(eu.length);
     for (let e = 0; e < eu.length; e++) { const a = eu[e] * 3, b = ev[e] * 3; elen[e] = Math.hypot(rest[b] - rest[a], rest[b + 1] - rest[a + 1], rest[b + 2] - rest[a + 2]); }
     const si = geo.attributes.skinIndex.array, sw = geo.attributes.skinWeight.array;
     const anchor = new Set([this.idx.Hips, this.idx.Spine, this.idx.Spine1, this.idx.Spine2].filter(v => v !== undefined));
-    if (!this._legSegsRest) {
+    if (!this._clothSegsRest) {
       const P = k => this.rpos[this.idx[k]] ? this.rpos[this.idx[k]].clone() : null;
-      this._legSegsRest = [];
+      const S2 = [];
+      const seg2 = (k1, k2, r) => { const a = P(k1), b = P(k2); if (a && b) S2.push([a, b, r]); };
+      seg2('Hips', 'Spine', 0.16); seg2('Spine', 'Spine1', 0.17); seg2('Spine1', 'Spine2', 0.18); seg2('Spine2', 'Neck', 0.15); seg2('Neck', 'Head', 0.105);
+      seg2('Spine2', 'LeftArm', 0.075); seg2('Spine2', 'RightArm', 0.075);
       for (const sd of ['Left', 'Right']) {
-        const up = P(sd + 'UpLeg'), kn = P(sd + 'Leg'), ft = P(sd + 'Foot');
-        if (up && kn) this._legSegsRest.push([up, kn, 0.10]);
-        if (kn && ft) this._legSegsRest.push([kn, ft, 0.075]);
-        const ar = P(sd + 'Arm'), fo = P(sd + 'ForeArm'), hd = P(sd + 'Hand');
-        if (ar && fo) this._legSegsRest.push([ar, fo, 0.052]);
-        if (fo && hd) this._legSegsRest.push([fo, hd, 0.045]);
+        seg2(sd + 'UpLeg', sd + 'Leg', 0.105); seg2(sd + 'Leg', sd + 'Foot', 0.08);
+        seg2(sd + 'Arm', sd + 'ForeArm', 0.058); seg2(sd + 'ForeArm', sd + 'Hand', 0.05);
       }
+      this._clothSegsRest = S2;
     }
     const pinned = new Uint8Array(n);
+    const glue = new Float32Array(n);
+    const looseV = FIT_LOOSE[rec.it && rec.it.fit] || 0;
     const tv = new V3();
     for (let i = 0; i < n; i++) {
       let bw = 0, bb = -1;
       for (let j = 0; j < 4; j++) { const w = sw[i * 4 + j]; if (w > bw) { bw = w; bb = si[i * 4 + j]; } }
-      if (bw >= 0.5 && anchor.has(bb)) { pinned[i] = 1; continue; }
       tv.set(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
-      for (const [a, b, r] of this._legSegsRest) {
+      let clear = 1e9;
+      for (const [a, b, r] of this._clothSegsRest) {
         const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
         const t = clamp(((tv.x - a.x) * abx + (tv.y - a.y) * aby + (tv.z - a.z) * abz) / Math.max(1e-9, abx * abx + aby * aby + abz * abz), 0, 1);
         const dx = tv.x - (a.x + abx * t), dy = tv.y - (a.y + aby * t), dz = tv.z - (a.z + abz * t);
-        if (dx * dx + dy * dy + dz * dz < (r + 0.018) * (r + 0.018)) { pinned[i] = 1; break; }
+        const dc = Math.sqrt(dx * dx + dy * dy + dz * dz) - r;
+        if (dc < clear) clear = dc;
       }
+      if ((bw >= 0.35 && anchor.has(bb)) || clear < 0.028) { pinned[i] = 1; glue[i] = 1; continue; }
+      // Skin-follow anchoring: particles near the body track their skinned
+      // target closely (no sagging/torn holes at shoulders and sleeves);
+      // far particles of loose items stay free to drape.
+      let g = clear < 0.03 ? 0.55 : clear < 0.07 ? 0.36 : clear < 0.14 ? 0.22 : 0.12;
+      g *= 1 - 0.55 * looseV;
+      glue[i] = Math.max(0.06, Math.min(0.6, g));
     }
     const geo2 = geo.clone();
     geo2.attributes.position.setUsage(THREE.DynamicDrawUsage);
     const mat2 = src.material.clone();
     mat2.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', ''); };
     mat2.customProgramCacheKey = () => 'clothsim1';
+    mat2.side = THREE.DoubleSide; // folded flaps shade instead of culling to holes
     const vis = new THREE.Mesh(geo2, mat2);
     vis.frustumCulled = false; vis.castShadow = true; vis.receiveShadow = true;
     vis.name = 'clothsim-' + rec.it.id;
     this.group.add(vis);
     src.visible = false;
     rec.clothMesh = vis;
-    rec._cloth = { n, rest, eu: Int32Array.from(eu), ev: Int32Array.from(ev), elen, pinned, pos: Float32Array.from(rest), prev: Float32Array.from(rest), pt: Float32Array.from(rest), ppt: Float32Array.from(rest) };
+    rec._cloth = { n, rest, eu: Int32Array.from(eu), ev: Int32Array.from(ev), elen, estiff: Float32Array.from(estiff), pinned, glue, fresh: true, pos: Float32Array.from(rest), prev: Float32Array.from(rest), pt: Float32Array.from(rest), ppt: Float32Array.from(rest) };
   }
   _clothStep(dt) {
     const pr = this.avatar && this.avatar.proxies;
@@ -1443,7 +1465,13 @@ class Character {
       if (i1 === undefined || i2 === undefined) return null;
       return [this.group.worldToLocal(this.bones[i1].getWorldPosition(new V3())), this.group.worldToLocal(this.bones[i2].getWorldPosition(new V3())), r];
     };
-    const segs = [seg('Hips', 'Spine2', 0.165), seg('Spine2', 'Neck', 0.15), seg('LeftUpLeg', 'LeftLeg', 0.10), seg('LeftLeg', 'LeftFoot', 0.075), seg('RightUpLeg', 'RightLeg', 0.10), seg('RightLeg', 'RightFoot', 0.075), seg('LeftArm', 'LeftForeArm', 0.058), seg('LeftForeArm', 'LeftHand', 0.05), seg('RightArm', 'RightForeArm', 0.058), seg('RightForeArm', 'RightHand', 0.05)].filter(Boolean);
+    const segE = (k1, k2, rx, rz) => {
+      const i1 = this.idx[k1], i2 = this.idx[k2];
+      if (i1 === undefined || i2 === undefined) return null;
+      return [this.group.worldToLocal(this.bones[i1].getWorldPosition(new V3())), this.group.worldToLocal(this.bones[i2].getWorldPosition(new V3())), rx, rz];
+    };
+    const segs = [segE('Hips', 'Spine', 0.168, 0.138), segE('Spine', 'Spine1', 0.174, 0.144), segE('Spine1', 'Spine2', 0.19, 0.154), seg('Spine2', 'Neck', 0.145), seg('Neck', 'Head', 0.115), seg('Spine2', 'LeftArm', 0.076), seg('Spine2', 'RightArm', 0.076), seg('LeftUpLeg', 'LeftLeg', 0.112), seg('LeftLeg', 'LeftFoot', 0.088), seg('RightUpLeg', 'RightLeg', 0.112), seg('RightLeg', 'RightFoot', 0.088), seg('LeftArm', 'LeftForeArm', 0.065), seg('LeftForeArm', 'LeftHand', 0.058), seg('RightArm', 'RightForeArm', 0.065), seg('RightForeArm', 'RightHand', 0.058)].filter(Boolean);
+    const segB = segs.map(s => { const rr = Math.max(s[2], s[3] || s[2]) + 0.02; return [Math.min(s[0].x, s[1].x) - rr, Math.min(s[0].y, s[1].y) - rr, Math.min(s[0].z, s[1].z) - rr, Math.max(s[0].x, s[1].x) + rr, Math.max(s[0].y, s[1].y) + rr, Math.max(s[0].z, s[1].z) + rr]; });
     let floorY = 0;
     for (const s of ['Left', 'Right']) { const i = this.idx[s + 'Foot']; if (i !== undefined) floorY = Math.min(floorY, this.group.worldToLocal(this.bones[i].getWorldPosition(new V3())).y); }
     const tv = new V3();
@@ -1459,7 +1487,7 @@ class Character {
       try {
         if (!src.skeleton) throw new Error('no skeleton');
         src.skeleton.update();
-        const { n, pos, prev, pt, ppt, pinned, eu, ev, elen } = C;
+        const { n, pos, prev, pt, ppt, pinned, glue, eu, ev, elen, estiff } = C;
         const bm = src.skeleton.boneMatrices;
         const gp0 = src.geometry.attributes.position.array, gsi = src.geometry.attributes.skinIndex.array, gsw = src.geometry.attributes.skinWeight.array;
         ppt.set(pt);
@@ -1477,21 +1505,69 @@ class Character {
         }
         let bad = false;
         for (let i = 0; i < n; i += 16) { const j = i * 3; if (!isFinite(pt[j]) || !isFinite(pos[j]) || Math.abs(pos[j]) > 50) { bad = true; break; } }
-        if (bad) { pos.set(pt); prev.set(pt); }
+        if (bad || C.fresh) { pos.set(pt); prev.set(pt); C.fresh = false; }
         for (let i = 0; i < n; i++) { const j = i * 3, dx = pos[j] - pt[j], dy = pos[j + 1] - pt[j + 1], dz = pos[j + 2] - pt[j + 2]; if (dx * dx + dy * dy + dz * dz > 0.2) { pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; prev[j] = pt[j]; prev[j + 1] = pt[j + 1]; prev[j + 2] = pt[j + 2]; } }
         const sub = 3, h = Math.min(dt, 1 / 20) / sub, gxh = grav.x * h * h, gyh = grav.y * h * h, gzh = grav.z * h * h;
         const dynPin = C.dynPin || (C.dynPin = new Uint8Array(n));
         dynPin.fill(0);
-        for (let i = 0; i < n; i++) { if (pinned[i]) continue; const j = i * 3, dx = pt[j] - ppt[j], dy = pt[j + 1] - ppt[j + 1], dz = pt[j + 2] - ppt[j + 2]; if (dx * dx + dy * dy + dz * dz > 0.0002) dynPin[i] = 1; }
+        for (let i = 0; i < n; i++) { if (pinned[i]) continue; const j = i * 3, dx = pt[j] - ppt[j], dy = pt[j + 1] - ppt[j + 1], dz = pt[j + 2] - ppt[j + 2]; if (dx * dx + dy * dy + dz * dz > 0.0001) dynPin[i] = 1; }
+        // Body collision: capsules for limbs, elliptical cross-sections for
+        // the torso spine chain, clavicle segments for shoulders. Particles
+        // are pushed out on the SAME side as their skinned target, so the
+        // body can never cross the cloth surface. Runs on every particle
+        // (pinned ones too — their targets may penetrate in some poses).
+        const collide = () => {
+          for (let i = 0; i < n; i++) {
+            const j = i * 3; let x = pos[j], y = pos[j + 1], z = pos[j + 2]; let touched = false;
+            for (let si = 0; si < segs.length; si++) {
+              const bb = segB[si];
+              if (x < bb[0] || y < bb[1] || z < bb[2] || x > bb[3] || y > bb[4] || z > bb[5]) continue;
+              const s = segs[si], a = s[0], b = s[1];
+              const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+              const t = clamp(((x - a.x) * abx + (y - a.y) * aby + (z - a.z) * abz) / Math.max(1e-9, abx * abx + aby * aby + abz * abz), 0, 1);
+              const cx = a.x + abx * t, cy = a.y + aby * t, cz = a.z + abz * t;
+              if (s.length > 3) {
+                const rx = s[2], rz = s[3];
+                let ox = x - cx, oz = z - cz;
+                const q = (ox / rx) * (ox / rx) + (oz / rz) * (oz / rz);
+                if (q >= 1) continue;
+                const tox = pt[j] - cx, toz = pt[j + 2] - cz;
+                const tq = (tox / rx) * (tox / rx) + (toz / rz) * (toz / rz);
+                if (tq >= 1 && (ox * tox + oz * toz < 0 || q < 1e-9)) { const f = 1.03 / Math.sqrt(tq); ox = tox * f; oz = toz * f; }
+                else if (q < 1e-9) { ox = 0; oz = rz * 1.03; }
+                else { const f = 1.03 / Math.sqrt(q); ox *= f; oz *= f; }
+                x = cx + ox; z = cz + oz; touched = true;
+              } else {
+                const r = s[2];
+                let ox = x - cx, oy = y - cy, oz = z - cz;
+                const d2 = ox * ox + oy * oy + oz * oz;
+                if (d2 >= r * r) continue;
+                const tox = pt[j] - cx, toy = pt[j + 1] - cy, toz = pt[j + 2] - cz;
+                const td2 = tox * tox + toy * toy + toz * toz;
+                if (d2 < 1e-12 || (td2 >= r * r && ox * tox + oy * toy + oz * toz < 0)) {
+                  if (td2 > 1e-12) { const f = r * 1.02 / Math.sqrt(td2); ox = tox * f; oy = toy * f; oz = toz * f; }
+                  else { ox = 0; oy = 0; oz = r * 1.02; }
+                } else { const f = r * 1.02 / Math.sqrt(Math.max(d2, 1e-12)); ox *= f; oy *= f; oz *= f; }
+                x = cx + ox; y = cy + oy; z = cz + oz; touched = true;
+              }
+            }
+            if (y < floorY + 0.006) y = floorY + 0.006;
+            pos[j] = x; pos[j + 1] = y; pos[j + 2] = z;
+            if (touched && !pinned[i] && !dynPin[i]) { prev[j] = pos[j] - (pos[j] - prev[j]) * 0.3; prev[j + 1] = pos[j + 1] - (pos[j + 1] - prev[j + 1]) * 0.3; prev[j + 2] = pos[j + 2] - (pos[j + 2] - prev[j + 2]) * 0.3; }
+          }
+        };
         for (let s2 = 0; s2 < sub; s2++) {
           for (let i = 0; i < n; i++) {
             const j = i * 3;
             if (pinned[i] || dynPin[i]) { pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; prev[j] = ppt[j]; prev[j + 1] = ppt[j + 1]; prev[j + 2] = ppt[j + 2]; continue; }
             const x = pos[j], y = pos[j + 1], z = pos[j + 2];
-            let vx = (x - prev[j]) * 0.985, vy = (y - prev[j + 1]) * 0.985, vz = (z - prev[j + 2]) * 0.985;
-            const vl = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vl > 0.08) { const f = 0.08 / vl; vx *= f; vy *= f; vz *= f; }
+            let vx = (x - prev[j]) * 0.93, vy = (y - prev[j + 1]) * 0.93, vz = (z - prev[j + 2]) * 0.93;
+            const vl = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vl > 0.03) { const f = 0.03 / vl; vx *= f; vy *= f; vz *= f; }
             prev[j] = x; prev[j + 1] = y; prev[j + 2] = z;
-            pos[j] = x + vx + gxh; pos[j + 1] = y + vy + gyh; pos[j + 2] = z + vz + gzh;
+            const gf = 1 - 0.8 * (glue ? glue[i] : 0);
+            pos[j] = x + vx + gxh * gf; pos[j + 1] = y + vy + gyh * gf; pos[j + 2] = z + vz + gzh * gf;
+            const gl = glue ? glue[i] : 0;
+            if (gl > 0) { pos[j] += (pt[j] - pos[j]) * gl; pos[j + 1] += (pt[j + 1] - pos[j + 1]) * gl; pos[j + 2] += (pt[j + 2] - pos[j + 2]) * gl; }
           }
           for (let it2 = 0; it2 < 4; it2++) {
             for (let e = 0; e < eu.length; e++) {
@@ -1499,27 +1575,28 @@ class Character {
               let dx = pos[jb] - pos[ja], dy = pos[jb + 1] - pos[ja + 1], dz = pos[jb + 2] - pos[ja + 2];
               const d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < 1e-9) continue;
               const wa = (pinned[a] || dynPin[a]) ? 0 : 1, wb = (pinned[b] || dynPin[b]) ? 0 : 1, ws = wa + wb; if (!ws) continue;
-              const f = (d - elen[e]) / d / ws;
+              const f = (d - elen[e]) / d / ws * (estiff ? estiff[e] : 1);
               dx *= f; dy *= f; dz *= f;
               if (wa) { pos[ja] += dx * wa; pos[ja + 1] += dy * wa; pos[ja + 2] += dz * wa; }
               if (wb) { pos[jb] -= dx * wb; pos[jb + 1] -= dy * wb; pos[jb + 2] -= dz * wb; }
             }
             for (let i = 0; i < n; i++) if (pinned[i] || dynPin[i]) { const j = i * 3; pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; }
           }
-          for (let i = 0; i < n; i++) {
-            if (pinned[i] || dynPin[i]) continue;
-            const j = i * 3; let x = pos[j], y = pos[j + 1], z = pos[j + 2]; let touched = false;
-            for (const [a, b, r] of segs) {
-              const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
-              const t = clamp(((x - a.x) * abx + (y - a.y) * aby + (z - a.z) * abz) / Math.max(1e-9, abx * abx + aby * aby + abz * abz), 0, 1);
-              const cx = a.x + abx * t - x, cy = a.y + aby * t - y, cz = a.z + abz * t - z;
-              const d2 = cx * cx + cy * cy + cz * cz;
-              if (d2 < r * r && d2 > 1e-12) { const d = Math.sqrt(d2), f = (r - d) / d; x -= cx * f; y -= cy * f; z -= cz * f; touched = true; }
-            }
-            if (y < floorY + 0.006) y = floorY + 0.006;
-            pos[j] = x; pos[j + 1] = y; pos[j + 2] = z;
-            if (touched) { prev[j] = pos[j] - (pos[j] - prev[j]) * 0.35; prev[j + 1] = pos[j + 1] - (pos[j + 1] - prev[j + 1]) * 0.35; prev[j + 2] = pos[j + 2] - (pos[j + 2] - prev[j + 2]) * 0.35; }
+          collide();
+          // One extra constraint pass after collision, then collide again so
+          // the rendered state never has a particle inside the body.
+          for (let e = 0; e < eu.length; e++) {
+            const a = eu[e], b = ev[e], ja = a * 3, jb = b * 3;
+            let dx = pos[jb] - pos[ja], dy = pos[jb + 1] - pos[ja + 1], dz = pos[jb + 2] - pos[ja + 2];
+            const d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < 1e-9) continue;
+            const wa = (pinned[a] || dynPin[a]) ? 0 : 1, wb = (pinned[b] || dynPin[b]) ? 0 : 1, ws = wa + wb; if (!ws) continue;
+            const f = (d - elen[e]) / d / ws * (estiff ? estiff[e] : 1);
+            dx *= f; dy *= f; dz *= f;
+            if (wa) { pos[ja] += dx * wa; pos[ja + 1] += dy * wa; pos[ja + 2] += dz * wa; }
+            if (wb) { pos[jb] -= dx * wb; pos[jb + 1] -= dy * wb; pos[jb + 2] -= dz * wb; }
           }
+          for (let i = 0; i < n; i++) if (pinned[i] || dynPin[i]) { const j = i * 3; pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; }
+          collide();
         }
         const gp = rec.clothMesh.geometry.attributes.position;
         gp.array.set(pos); gp.needsUpdate = true;

@@ -1103,9 +1103,11 @@ export class Character {
       // Skin-follow anchoring: particles near the body track their skinned
       // target closely (no sagging/torn holes at shoulders and sleeves);
       // far particles of loose items stay free to drape.
-      let g = clear < 0.03 ? 0.55 : clear < 0.07 ? 0.36 : clear < 0.14 ? 0.22 : 0.12;
-      g *= 1 - 0.55 * looseV;
-      glue[i] = Math.max(0.06, Math.min(0.6, g));
+      let g = clear < 0.035 ? 0.75 : clear < 0.08 ? 0.55 : clear < 0.15 ? 0.35 : 0.18;
+      // Suit-like (tight) garments hug the body with near-zero free swing;
+      // loose garments keep their drape through the loose factor.
+      g *= 1 - 0.5 * looseV;
+      glue[i] = Math.max(0.08, Math.min(0.85, g));
     }
     const geo2 = geo.clone();
     geo2.attributes.position.setUsage(THREE.DynamicDrawUsage);
@@ -1230,10 +1232,12 @@ export class Character {
             const j = i * 3;
             if (pinned[i] || dynPin[i]) { pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; prev[j] = ppt[j]; prev[j + 1] = ppt[j + 1]; prev[j + 2] = ppt[j + 2]; continue; }
             const x = pos[j], y = pos[j + 1], z = pos[j + 2];
-            let vx = (x - prev[j]) * 0.93, vy = (y - prev[j + 1]) * 0.93, vz = (z - prev[j + 2]) * 0.93;
-            const vl = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vl > 0.03) { const f = 0.03 / vl; vx *= f; vy *= f; vz *= f; }
+            const gl0 = glue ? glue[i] : 0;
+            const damp = 0.94 - 0.3 * gl0, vcap = 0.03 * (1 - 0.5 * gl0);
+            let vx = (x - prev[j]) * damp, vy = (y - prev[j + 1]) * damp, vz = (z - prev[j + 2]) * damp;
+            const vl = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vl > vcap) { const f = vcap / vl; vx *= f; vy *= f; vz *= f; }
             prev[j] = x; prev[j + 1] = y; prev[j + 2] = z;
-            const gf = 1 - 0.8 * (glue ? glue[i] : 0);
+            const gf = 1 - 0.92 * gl0;
             pos[j] = x + vx + gxh * gf; pos[j + 1] = y + vy + gyh * gf; pos[j + 2] = z + vz + gzh * gf;
             const gl = glue ? glue[i] : 0;
             if (gl > 0) { pos[j] += (pt[j] - pos[j]) * gl; pos[j + 1] += (pt[j + 1] - pos[j + 1]) * gl; pos[j + 2] += (pt[j + 2] - pos[j + 2]) * gl; }

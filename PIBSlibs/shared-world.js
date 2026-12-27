@@ -13,12 +13,14 @@ import { loadMocap } from './PIBShums/human-library.js';
 const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rand = (a, b) => a + Math.random() * (b - a);
+const _qTmp = new THREE.Quaternion();
+const _YUP = new THREE.Vector3(0, 1, 0);
 
 export class SharedWorld {
   constructor(scene, opts = {}) {
     this.scene = scene;
     this.boundsR = opts.boundsR || 13;
-    this.pond = { x: 6.2, z: -5.2, r: 3.4, y: -0.04, orbitR: 2.1 };
+    this.pond = { x: 6.2, z: -5.2, r: 3.4, y: 0.015, orbitR: 2.1 };
     this.actors = [];           // AnimalAvatar | human wrapper | prop wrapper
     this.onTalk = null;         // (text, actor) => void — speech bubbles in UI
     this.time = 0;
@@ -80,8 +82,10 @@ export class SharedWorld {
 
   async _humanClip(actor, kind) {
     if (actor.clips[kind]) { this._applyHumanClip(actor, kind); return actor.clips[kind]; }
+    if (actor.clipFailed && actor.clipFailed[kind]) return null;
     const fem = actor.fem;
-    const name = kind === 'walk' ? (fem ? 'F_Walk_001' : 'M_Walk_001')
+    // names mirror the hums demo wander (its own verified choices)
+    const name = kind === 'walk' ? (fem ? 'F_Walk_002' : 'M_Walk_001')
       : kind === 'run' ? (fem ? 'F_Run_001' : 'M_Run_001')
       : (fem ? 'F_Standing_Idle_001' : 'M_Standing_Idle_001');
     try {
@@ -90,8 +94,9 @@ export class SharedWorld {
       this._applyHumanClip(actor, kind);
       return clip;
     } catch (e) {
-      console.warn('world human clip', kind, e);
-      this._applyHumanClip(actor, 'idleFallback');
+      console.warn('world human clip', kind, name, e);
+      (actor.clipFailed = actor.clipFailed || {})[kind] = true;
+      if (kind !== 'idle') this._applyHumanClip(actor, 'idleFallback');
       return null;
     }
   }
@@ -144,36 +149,46 @@ export class SharedWorld {
   }
 
   _humanThink(actor, dt) {
+    // Mirrors the hums demo wander: group moves at the CLIP's own measured
+    // speed (clip.speed from mocap hips drift), facing via yawTo accounting
+    // the character's F flip, quaternion-slerp turns. While the needed clip
+    // is still loading the human stands still — never slides as a statue.
     actor.stateT -= dt;
-    const g = actor.group;
+    const ch = actor.ch, g = ch.group;
     if (actor.state === 'walk' || actor.state === 'run') {
+      const need = actor.state;
+      const clip = actor.clips[need];
       const dx = actor.target.x - g.position.x, dz = actor.target.z - g.position.z;
       const dist = Math.hypot(dx, dz);
-      const run = actor.state === 'run';
-      const clip = actor.clips[run ? 'run' : 'walk'];
-      const speed = ((clip && (clip.speed || clip.drift)) || (run ? 3.4 : 1.35)) * (actor.ch.s || 1);
-      if (dist < 0.45 || actor.stateT <= 0) {
+      if (dist < 0.35 || actor.stateT <= 0) {
         actor.state = 'idle'; actor.stateT = rand(2, 6);
         actor.clipName = null; this._humanClip(actor, 'idle');
-      } else {
-        const want = Math.atan2(dx, dz);
-        actor.heading += clamp(wrapPi(want - actor.heading), -2.2 * dt, 2.2 * dt);
-        g.position.x += Math.sin(actor.heading) * speed * dt;
-        g.position.z += Math.cos(actor.heading) * speed * dt;
-        g.rotation.y = actor.heading;
-        const need = run ? 'run' : 'walk';
-        if (actor.clipName !== need) { actor.clipName = null; this._humanClip(actor, need); }
+        return;
       }
+      if (!clip) {
+        this._humanClip(actor, need); // load; keep applying idle until ready
+        if (actor.clipName !== 'idle' && !actor.clipFailed?.[need]) { actor.clipName = null; this._humanClip(actor, 'idle'); }
+        return;
+      }
+      const speed = clip.speed || (need === 'run' ? 3.2 : 1.4);
+      const F = ch.F || 1;
+      _qTmp.setFromAxisAngle(_YUP, Math.atan2(dx * F, dz * F));
+      g.quaternion.slerp(_qTmp, 1 - Math.exp(-dt * 5));
+      const il = 1 / (dist || 1);
+      const stepLen = Math.min(dist, speed * dt);
+      g.position.x += dx * il * stepLen;
+      g.position.z += dz * il * stepLen;
+      if (actor.clipName !== need) { actor.clipName = null; this._humanClip(actor, need); }
     } else if (actor.stateT <= 0) {
-      // idle done: wander off (sometimes hurrying), avoiding the pond
-      const run = Math.random() < 0.18;
+      // idle done: pick a destination (run only for far targets), avoid pond
       let tx = 0, tz = 0, tries = 0;
-      do { const a = rand(0, Math.PI * 2), r = rand(0, this.boundsR * 0.8); tx = Math.cos(a) * r; tz = Math.sin(a) * r; } while (this.isPond(tx, tz) && ++tries < 6);
+      do { const a = rand(0, Math.PI * 2), r = rand(0.5, this.boundsR * 0.75); tx = Math.cos(a) * r; tz = Math.sin(a) * r; } while (this.isPond(tx, tz) && ++tries < 6);
+      const dist = Math.hypot(tx - g.position.x, tz - g.position.z);
       actor.target.set(tx, 0, tz);
-      actor.state = run ? 'run' : 'walk';
-      actor.stateT = run ? rand(4, 8) : rand(6, 14);
+      actor.state = dist > 5 ? 'run' : 'walk';
+      actor.stateT = actor.state === 'run' ? rand(4, 8) : rand(6, 14);
       actor.clipName = null;
-      this._humanClip(actor, actor.state);
+      this._humanClip(actor, actor.clips[actor.state] ? actor.state : 'idle');
     }
   }
 
@@ -195,12 +210,19 @@ export class SharedWorld {
         let dx = pb.x - pa.x, dz = pb.z - pa.z;
         const rr = (A.radius || 0.4) + (B.radius || 0.4);
         const d2 = dx * dx + dz * dz;
-        if (d2 >= rr * rr || d2 < 1e-10) continue;
-        const d = Math.sqrt(d2), push = (rr - d) / d * 0.5;
-        dx *= push; dz *= push;
+        if (d2 >= rr * rr) continue;
+        let d = Math.sqrt(d2);
+        if (d < 1e-4) {
+          // Coincident centers: deterministic golden-angle spread direction
+          // (per index pair) so stacked actors always unfold, never stick.
+          const ang = (i + 1) * 2.399963 + (j + 1) * 1.318116;
+          dx = Math.cos(ang); dz = Math.sin(ang); d = 0;
+        } else { dx /= d; dz /= d; }
+        const half = (rr - d) * 0.5;
         const immA = A.kind === 'prop', immB = B.kind === 'prop';
-        if (!immA) { pa.x -= dx * (immB ? 2 : 1); pa.z -= dz * (immB ? 2 : 1); }
-        if (!immB) { pb.x += dx * (immA ? 2 : 1); pb.z += dz * (immA ? 2 : 1); }
+        const mA = immA ? 0 : (immB ? 2 : 1), mB = immB ? 0 : (immA ? 2 : 1);
+        pa.x -= dx * half * mA; pa.z -= dz * half * mA;
+        pb.x += dx * half * mB; pb.z += dz * half * mB;
       }
     }
     // hard field bounds for land actors

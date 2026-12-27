@@ -28,83 +28,85 @@ function setStatus(text, busy = false) {
   $('#status').classList.toggle('busy', busy);
 }
 
-/* ---------- scene ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+/* ---------- scene: hums-style studio stage (grid floor) ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 $('#stage').appendChild(renderer.domElement);
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xe9ebed);
-scene.fog = new THREE.Fog(0xe9ebed, 34, 95);
+const scene = new THREE.Scene(); // transparent over the CSS studio gradient, like hums
+const pmrem = new THREE.PMREMGenerator(renderer);
+import('three/addons/environments/RoomEnvironment.js').then(m => {
+  scene.environment = pmrem.fromScene(new m.RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.55;
+}).catch(() => {});
 
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 300);
-camera.position.set(6.5, 4.2, 9.5);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 120);
+camera.position.set(3.4, 2.0, 5.2);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.8, 0);
+controls.target.set(0, 0.7, 0);
 controls.maxPolarAngle = Math.PI * 0.52;
-controls.minDistance = 2; controls.maxDistance = 45;
+controls.minDistance = 1.2; controls.maxDistance = 30;
 controls.enableDamping = true;
+controls.dampingFactor = 0.09;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0xb8bec4, 0.95));
-const sun = new THREE.DirectionalLight(0xffffff, 2.1);
-sun.position.set(7, 13, 5);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
-sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
-sun.shadow.camera.far = 40;
-sun.shadow.bias = -0.0004;
-scene.add(sun);
+const keyLight = new THREE.DirectionalLight(0xfff0e4, 2.5);
+keyLight.position.set(2.6, 4.2, 3.8);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.left = -9; keyLight.shadow.camera.right = 9;
+keyLight.shadow.camera.top = 9; keyLight.shadow.camera.bottom = -9;
+keyLight.shadow.camera.near = 0.5; keyLight.shadow.camera.far = 20;
+keyLight.shadow.bias = -0.0004; keyLight.shadow.normalBias = 0.02; keyLight.shadow.radius = 4;
+scene.add(keyLight);
+const fill = new THREE.DirectionalLight(0xdbe6ff, 0.7); fill.position.set(-3.5, 2.0, 2.2); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe0cc, 1.3); rim.position.set(-1.8, 3.0, -3.8); scene.add(rim);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xcdb7a8, 0.35));
 
-const world = new SharedWorld(scene, {});
-// ground
-const ground = new THREE.Mesh(new THREE.CircleGeometry(34, 48), new THREE.MeshStandardMaterial({ color: 0xdfe2e5, roughness: 1 }));
-ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
-scene.add(ground);
-const grid = new THREE.GridHelper(28, 28, 0xc3c9cf, 0xccd1d6);
-grid.position.y = 0.01; grid.material.transparent = true; grid.material.opacity = 0.35;
-scene.add(grid);
-// pond (fish live here) — raised discs above the ground plane so the
-// fish stay visible through the translucent water from above
+const world = new SharedWorld(scene, { boundsR: 7.2 });
+world.pond = { x: 4.4, z: -3.2, r: 1.9, y: 0.02, orbitR: 1.15 };
+
+// grid floor (canvas texture, brown lines, radial fade — same as hums demo)
+const gridTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d'); g.strokeStyle = 'rgba(90,64,48,.32)'; g.lineWidth = 2;
+  for (let i = 0; i <= 512; i += 128) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(512, i); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(7.5, 7.5);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+})();
+const fadeTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(128, 128, 10, 128, 128, 128);
+  gr.addColorStop(0, '#fff'); gr.addColorStop(.55, '#999'); gr.addColorStop(1, '#000');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+})();
+const floor = new THREE.Mesh(new THREE.CircleGeometry(7.5, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: gridTex, alphaMap: fadeTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.9 }));
+floor.position.y = -0.002;
+scene.add(floor);
+const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.28 }));
+shadowPlane.receiveShadow = true;
+scene.add(shadowPlane);
+
+// pond: flat translucent disc on the grid (fish live here)
 {
   const P = world.pond;
-  const bottom = new THREE.Mesh(new THREE.CircleGeometry(P.r + 0.45, 40), new THREE.MeshStandardMaterial({ color: 0xd8cfbc, roughness: 1 }));
-  bottom.rotation.x = -Math.PI / 2; bottom.position.set(P.x, 0.015, P.z); bottom.receiveShadow = true;
-  scene.add(bottom);
-  const water = new THREE.Mesh(new THREE.CircleGeometry(P.r, 40), new THREE.MeshStandardMaterial({ color: 0x6fb3c9, roughness: 0.35, transparent: true, opacity: 0.45 }));
-  water.rotation.x = -Math.PI / 2; water.position.set(P.x, 0.11, P.z);
+  const rimDisc = new THREE.Mesh(new THREE.RingGeometry(P.r - 0.04, P.r + 0.16, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xcac2ae, roughness: 1 }));
+  rimDisc.position.set(P.x, 0.003, P.z); rimDisc.receiveShadow = true;
+  scene.add(rimDisc);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(P.r, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6fb3c9, roughness: 0.3, transparent: true, opacity: 0.5 }));
+  water.position.set(P.x, 0.006, P.z);
   scene.add(water);
-}
-// a few trees & rocks for scale (decorative v1)
-{
-  const trunkM = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 1 });
-  const leafM = new THREE.MeshStandardMaterial({ color: 0x6f9e5a, roughness: 1 });
-  const rockM = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 1, flatShading: true });
-  const spots = [[-6.5, -4.5], [4.5, 5.5], [-4, 6.5], [-9, 1.5], [9, 2.5], [-2.5, -7.5]];
-  for (const [x, z] of spots) {
-    if (world.isPond(x, z)) continue;
-    const g = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.1, 7), trunkM);
-    trunk.position.y = 0.55; trunk.castShadow = true; g.add(trunk);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.0, 9), leafM);
-    cone.position.y = 1.9; cone.castShadow = true; g.add(cone);
-    const cone2 = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.4, 9), leafM);
-    cone2.position.y = 2.9; cone2.castShadow = true; g.add(cone2);
-    g.position.set(x, 0, z); g.scale.setScalar(rand(0.85, 1.3));
-    scene.add(g);
-  }
-  for (let i = 0; i < 7; i++) {
-    const a = rand(0, Math.PI * 2), r = rand(5, 12), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (world.isPond(x, z)) continue;
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rand(0.18, 0.45)), rockM);
-    rock.position.set(x, 0.1, z); rock.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
-    rock.castShadow = true; rock.receiveShadow = true;
-    scene.add(rock);
-  }
 }
 
 /* ---------- speech bubbles ---------- */
@@ -211,7 +213,7 @@ function renderClips(av) {
 }
 function randomLandPos() {
   for (let i = 0; i < 20; i++) {
-    const x = rand(-7, 7), z = rand(-7, 7);
+    const x = rand(-3.4, 3.4), z = rand(-3.4, 3.4);
     if (!world.isPond(x, z)) return { x, z };
   }
   return { x: -3, z: 2 };

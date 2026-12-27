@@ -21,8 +21,8 @@ export const SECTIONS = [
 export const ANIMALS = [
   { id: 'dog', name: 'Собака', section: 'domestic', temperament: 'pet', height: 0.66, fit: 'height', radius: 0.34,
     gait: { walk: 1.4, run: 5.5 }, variants: [
-      { id: 'husky', name: 'Хаски', file: 'animals/Husky.glb' },
-      { id: 'shiba', name: 'Сиба-ину', file: 'animals/ShibaInu.glb' } ] },
+      { id: 'husky', name: 'Хаски', file: 'animals/Husky.glb', height: 0.78 },
+      { id: 'shiba', name: 'Сиба-ину', file: 'animals/ShibaInu.glb', height: 0.52 } ] },
   { id: 'horse', name: 'Лошадь', section: 'domestic', temperament: 'docile', height: 1.95, fit: 'height', radius: 0.58,
     gait: { walk: 1.7, run: 8.5 }, variants: [
       { id: 'bay', name: 'Гнедая', file: 'animals/Horse.glb' },
@@ -43,8 +43,8 @@ export const ANIMALS = [
     gait: { walk: 1.4, run: 6.0 }, variants: [ { id: 'main', name: 'Альпака', file: 'animals/Alpaca.glb' } ] },
   { id: 'deer', name: 'Олень', section: 'wild', temperament: 'prey', height: 1.5, fit: 'height', radius: 0.52,
     gait: { walk: 1.6, run: 9.0 }, variants: [
-      { id: 'doe', name: 'Олениха', file: 'animals/Deer.glb' },
-      { id: 'stag', name: 'Олень-самец', file: 'animals/Stag.glb' } ] },
+      { id: 'doe', name: 'Олениха', file: 'animals/Deer.glb', height: 1.72 },
+      { id: 'stag', name: 'Олень-самец', file: 'animals/Stag.glb', height: 2.12 } ] },
   { id: 'wolf', name: 'Волк', section: 'wild', temperament: 'predator', height: 0.85, fit: 'height', radius: 0.44,
     gait: { walk: 1.5, run: 8.0 }, variants: [ { id: 'main', name: 'Волк', file: 'animals/Wolf.glb' } ] },
   { id: 'fox', name: 'Лиса', section: 'wild', temperament: 'curious', height: 0.62, fit: 'height', radius: 0.32,
@@ -58,9 +58,9 @@ export const ANIMALS = [
     gait: { walk: 0.6, run: 1.8 }, variants: [ { id: 'main', name: 'Золотая рыбка', file: 'fish/Goldfish.glb' } ] },
   { id: 'koi', name: 'Карп кои', section: 'water', temperament: 'fish', height: 0.16, length: 0.55, fit: 'length', radius: 0.3,
     gait: { walk: 0.8, run: 2.2 }, variants: [ { id: 'main', name: 'Карп кои', file: 'fish/Koi.glb' } ] },
-  { id: 'goblinshark', name: 'Акула-гоблин', section: 'water', temperament: 'predator', height: 0.35, length: 1.7, fit: 'length', radius: 0.55,
+  { id: 'goblinshark', name: 'Акула-гоблин', section: 'water', temperament: 'fish', height: 0.3, length: 1.15, fit: 'length', radius: 0.55,
     gait: { walk: 1.0, run: 3.0 }, variants: [ { id: 'main', name: 'Акула-гоблин', file: 'fish/GoblinShark.glb' } ] },
-  { id: 'anglerfish', name: 'Удильщик', section: 'water', temperament: 'predator', height: 0.3, length: 0.8, fit: 'length', radius: 0.4,
+  { id: 'anglerfish', name: 'Удильщик', section: 'water', temperament: 'fish', height: 0.28, length: 0.65, fit: 'length', radius: 0.4,
     gait: { walk: 0.7, run: 2.0 }, variants: [ { id: 'main', name: 'Удильщик', file: 'fish/Anglerfish.glb' } ] },
 
   { id: 'trex', name: 'Тираннозавр', section: 'prehistoric', temperament: 'predator', height: 3.4, fit: 'height', radius: 1.5,

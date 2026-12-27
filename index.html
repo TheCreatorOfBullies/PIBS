@@ -3,78 +3,129 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PIBS · проводник по проектам</title>
+<title>PIBS · проводник</title>
 <style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html { scroll-behavior:smooth; }
   html, body { margin:0; min-height:100%; background:#e9ebed; color:#1c1e21; font-family:-apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
-  .wrap { max-width:920px; margin:0 auto; padding:28px 16px 48px; }
-  header { display:flex; align-items:center; gap:12px; margin-bottom:6px; }
-  .logo { width:44px; height:44px; border-radius:50%; background:#1c1e21; color:#fff; display:grid; place-items:center; font-weight:800; font-size:19px; flex:none; }
-  h1 { font-size:26px; margin:0; line-height:1.1; }
-  .sub { opacity:.55; font-size:13.5px; margin:2px 0 0; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; margin-top:26px; }
+
+  /* --- vertical dot menu (right side) --- */
+  #dotnav { position:fixed; right:18px; top:50%; transform:translateY(-50%); z-index:10; display:flex; flex-direction:column; gap:14px; padding:0; margin:0; list-style:none; }
+  #dotnav li { display:flex; align-items:center; justify-content:flex-end; gap:10px; }
+  #dotnav .lbl { font-size:12px; font-weight:700; color:#1c1e21; background:rgba(255,255,255,.85); backdrop-filter:blur(8px); padding:4px 10px; border-radius:999px; box-shadow:0 2px 10px rgba(20,30,40,.10); opacity:0; transform:translateX(6px); transition:opacity .25s, transform .25s; pointer-events:none; white-space:nowrap; }
+  #dotnav li:hover .lbl, #dotnav li.on .lbl { opacity:1; transform:none; }
+  #dotnav button { width:14px; height:14px; border-radius:50%; border:2px solid #1c1e21; background:transparent; cursor:pointer; padding:0; transition:background .25s, transform .25s, width .25s, height .25s; flex:none; }
+  #dotnav li.on button { background:#1c1e21; transform:scale(1.25); }
+  #dotnav button:hover { transform:scale(1.35); }
+
+  section { min-height:100vh; display:flex; align-items:center; padding:56px 84px 56px 24px; }
+  .inner { max-width:920px; margin:0 auto; width:100%; }
+  .kicker { font-size:11px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; opacity:.45; margin:0 0 10px; }
+  h1 { font-size:34px; margin:0 0 8px; line-height:1.1; }
+  h2 { font-size:28px; margin:0 0 8px; line-height:1.15; }
+  .sub { opacity:.6; font-size:14.5px; margin:0 0 30px; max-width:560px; line-height:1.55; }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; }
   .card { display:block; background:#fff; border-radius:20px; padding:20px; text-decoration:none; color:inherit; box-shadow:0 2px 14px rgba(20,30,40,.08); border:1px solid #dde2e7; transition:transform .12s, box-shadow .12s; }
   .card:hover { transform:translateY(-2px); box-shadow:0 8px 26px rgba(20,30,40,.14); }
   .card:active { transform:scale(.985); }
   .ava { width:52px; height:52px; border-radius:15px; display:grid; place-items:center; font-size:24px; font-weight:800; color:#fff; margin-bottom:12px; }
   .card b { display:block; font-size:17px; line-height:1.2; }
-  .card .path { font-size:12px; opacity:.5; margin:3px 0 8px; font-family:ui-monospace, "SF Mono", Menlo, monospace; }
+  .card .path { font-size:12px; opacity:.5; margin:3px 0 8px; font-family:ui-monospace,"SF Mono",Menlo,monospace; }
   .card p { margin:0; font-size:13.5px; line-height:1.5; opacity:.72; }
-  .card.off { opacity:.55; pointer-events:none; }
   .tag { display:inline-block; margin-top:12px; font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; background:#eef1f4; }
-  .note { margin-top:28px; font-size:12.5px; line-height:1.6; opacity:.55; background:rgba(255,255,255,.6); border-radius:16px; padding:14px 18px; }
+
+  .empty { border:2px dashed #c3c9cf; border-radius:20px; padding:38px 24px; text-align:center; color:#8a9299; background:rgba(255,255,255,.45); }
+  .empty b { display:block; font-size:16px; color:#6b737b; margin-bottom:6px; }
+  .empty p { margin:0; font-size:13.5px; }
+  .note { margin-top:26px; font-size:12.5px; line-height:1.6; opacity:.55; background:rgba(255,255,255,.6); border-radius:16px; padding:14px 18px; }
   .note code { background:#fff; padding:1px 6px; border-radius:6px; font-size:12px; }
+  .brandline { display:flex; align-items:center; gap:12px; }
+  .logo { width:44px; height:44px; border-radius:50%; background:#1c1e21; color:#fff; display:grid; place-items:center; font-weight:800; font-size:19px; flex:none; }
+
+  @media (max-width:640px) {
+    section { padding:48px 52px 48px 16px; }
+    #dotnav { right:12px; gap:12px; }
+    #dotnav button { width:11px; height:11px; }
+    #dotnav .lbl { display:none; }
+    #dotnav li.on .lbl { display:block; }
+    h1 { font-size:27px; } h2 { font-size:23px; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="logo">P</div>
-    <div>
-      <h1>PIBS</h1>
-      <p class="sub">Проводник по проектам — всё живёт в одном репозитории, каждый проект по своему пути.</p>
+
+<nav aria-label="Разделы">
+  <ul id="dotnav">
+    <li data-sec="libraries"><span class="lbl">Библиотеки</span><button type="button" aria-label="Библиотеки"></button></li>
+    <li data-sec="games"><span class="lbl">Игры</span><button type="button" aria-label="Игры"></button></li>
+    <li data-sec="services"><span class="lbl">Сервисы</span><button type="button" aria-label="Сервисы"></button></li>
+  </ul>
+</nav>
+
+<section id="libraries">
+  <div class="inner">
+    <div class="brandline">
+      <div class="logo">P</div>
+      <div>
+        <p class="kicker" style="margin:0">PIBS · проводник</p>
+        <h1 style="margin:2px 0 0">Библиотеки</h1>
+      </div>
     </div>
-  </header>
-
-  <div class="grid">
-    <a class="card" href="/PIBSlibs/PIBShums/demo/">
-      <div class="ava" style="background:#5b8def">Л</div>
-      <b>Люди · PIBShums</b>
-      <div class="path">/PIBSlibs/PIBShums/demo/</div>
-      <p>Редактор персонажей: тело, морфы, одежда из пака, cloth-симуляция ткани, анимации и боевые позы.</p>
-      <span class="tag">библиотека людей</span>
-    </a>
-
-    <a class="card" href="/PIBSlibs/PIBSanmls/demo/">
-      <div class="ava" style="background:#7a9e4f">Ж</div>
-      <b>Животные и общий мир · PIBSanmls</b>
-      <div class="path">/PIBSlibs/PIBSanmls/demo/</div>
-      <p>23 вида животных с авторскими анимациями. Люди и животные в одном мире: физика, коллизии, поведение, импорт OBJ-одежды.</p>
-      <span class="tag">библиотека животных + shared world</span>
-    </a>
-
-    <a class="card" href="/PIBSengine/games/demo/">
-      <div class="ava" style="background:#b06ab0">И</div>
-      <b>Игры · PIBSengine</b>
-      <div class="path">/PIBSengine/games/demo/</div>
-      <p>Движок и демо-игры на canvas.</p>
-      <span class="tag">движок</span>
-    </a>
-
-    <div class="card off">
-      <div class="ava" style="background:#9aa0a6">E</div>
-      <b>PIBSemu</b>
-      <div class="path">/PIBSemu/</div>
-      <p>Сервисные Node-инструменты для обработки ассетов. Веб-страницы нет — работает локально.</p>
-      <span class="tag">node · без веб-интерфейса</span>
+    <p class="sub">Всё живёт в одном репозитории, каждый проект — по своему пути. Выберите библиотеку:</p>
+    <div class="grid">
+      <a class="card" href="/PIBSlibs/PIBShums/demo/">
+        <div class="ava" style="background:#5b8def">Л</div>
+        <b>Люди · PIBShums</b>
+        <div class="path">/PIBSlibs/PIBShums/demo/</div>
+        <p>Редактор персонажей: тело, морфы, одежда из пака, cloth-симуляция ткани, анимации и боевые позы.</p>
+        <span class="tag">библиотека людей</span>
+      </a>
+      <a class="card" href="/PIBSlibs/PIBSanmls/demo/">
+        <div class="ava" style="background:#7a9e4f">Ж</div>
+        <b>Животные и общий мир · PIBSanmls</b>
+        <div class="path">/PIBSlibs/PIBSanmls/demo/</div>
+        <p>23 вида животных с авторскими анимациями. Люди и животные в одном мире: физика, коллизии, поведение, импорт OBJ-одежды.</p>
+        <span class="tag">библиотека животных + shared world</span>
+      </a>
     </div>
+    <p class="note">Vercel деплоит весь репозиторий: главная ссылка — production из ветки <code>main</code>, у каждого PR — своя Preview-ссылка. Проекты разделены путями, переключаться между ними можно плашкой в шапке каждого демо.</p>
   </div>
+</section>
 
-  <p class="note">
-    Как это деплоится: Vercel всегда отдаёт весь репозиторий. Главная ссылка — production из ветки <code>main</code>,
-    а у каждого pull request есть своя Preview-ссылка на ту же ветку — так ветки тестируются до мерджа.
-    Проекты разделяются путями внутри репозитория, а переключаться между ними можно плашкой в шапке каждого демо.
-  </p>
-</div>
+<section id="games">
+  <div class="inner">
+    <p class="kicker">PIBS · раздел</p>
+    <h2>Игры</h2>
+    <p class="sub">Демо-игры движка PIBSengine переедут сюда.</p>
+    <div class="empty"><b>Пока пусто</b><p>Здесь будут игры. Сам движок уже лежит в репозитории (<code>PIBSengine/</code>), но публичной страницы у него пока нет.</p></div>
+  </div>
+</section>
+
+<section id="services">
+  <div class="inner">
+    <p class="kicker">PIBS · раздел</p>
+    <h2>Сервисы</h2>
+    <p class="sub">Инструменты для обработки ассетов и прочие сервисы.</p>
+    <div class="empty"><b>Пока пусто</b><p>Здесь будут сервисы. PIBSemu работает локально из Node, веб-страницы у него пока нет.</p></div>
+  </div>
+</section>
+
+<script>
+  const items = [...document.querySelectorAll('#dotnav li')];
+  const byId = {};
+  for (const li of items) {
+    byId[li.dataset.sec] = li;
+    li.querySelector('button').addEventListener('click', () => {
+      document.getElementById(li.dataset.sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  const setActive = id => items.forEach(li => li.classList.toggle('on', li.dataset.sec === id));
+  setActive('libraries');
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting) setActive(e.target.id);
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  for (const id of Object.keys(byId)) { const s = document.getElementById(id); if (s) io.observe(s); }
+</script>
 </body>
 </html>

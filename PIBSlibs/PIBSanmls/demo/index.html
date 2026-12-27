@@ -50,6 +50,10 @@
   .hchip button.del { background:#ffe3e3; }
   [hidden] { display:none !important; }
   @media (max-width:640px){ #brand .sub{ display:none; } #tabs button{ padding:7px 12px; font-size:12.5px; } }
+  #projNav { position:fixed; top:64px; left:10px; z-index:5; padding:6px 12px; font-size:12px; display:flex; gap:6px; align-items:center; }
+  #projNav a { color:#3a3f45; text-decoration:none; font-weight:600; }
+  #projNav a.on { color:#1c1e21; }
+  #projNav span { opacity:.4; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -64,6 +68,7 @@
   <div class="logo">P</div>
   <div><h1>PIBS · anmls</h1><div class="sub">26.12 · PR #44 · животные + люди в одном мире</div></div>
 </div>
+<div id="projNav" class="pill"><a href="/">Все проекты</a><span>·</span><a href="/PIBSlibs/PIBShums/demo/">Люди</a><span>·</span><a href="/PIBSlibs/PIBSanmls/demo/" class="on">Животные</a></div>
 <div id="tabs" class="pill">
   <button data-tab="animals" class="on">Животные</button>
   <button data-tab="people">Люди</button>

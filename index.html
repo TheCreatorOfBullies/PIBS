@@ -1,11 +1,80 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=/PIBSlibs/PIBShums/demo/">
-<title>PIBS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PIBS · проводник по проектам</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; min-height:100%; background:#e9ebed; color:#1c1e21; font-family:-apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width:920px; margin:0 auto; padding:28px 16px 48px; }
+  header { display:flex; align-items:center; gap:12px; margin-bottom:6px; }
+  .logo { width:44px; height:44px; border-radius:50%; background:#1c1e21; color:#fff; display:grid; place-items:center; font-weight:800; font-size:19px; flex:none; }
+  h1 { font-size:26px; margin:0; line-height:1.1; }
+  .sub { opacity:.55; font-size:13.5px; margin:2px 0 0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; margin-top:26px; }
+  .card { display:block; background:#fff; border-radius:20px; padding:20px; text-decoration:none; color:inherit; box-shadow:0 2px 14px rgba(20,30,40,.08); border:1px solid #dde2e7; transition:transform .12s, box-shadow .12s; }
+  .card:hover { transform:translateY(-2px); box-shadow:0 8px 26px rgba(20,30,40,.14); }
+  .card:active { transform:scale(.985); }
+  .ava { width:52px; height:52px; border-radius:15px; display:grid; place-items:center; font-size:24px; font-weight:800; color:#fff; margin-bottom:12px; }
+  .card b { display:block; font-size:17px; line-height:1.2; }
+  .card .path { font-size:12px; opacity:.5; margin:3px 0 8px; font-family:ui-monospace, "SF Mono", Menlo, monospace; }
+  .card p { margin:0; font-size:13.5px; line-height:1.5; opacity:.72; }
+  .card.off { opacity:.55; pointer-events:none; }
+  .tag { display:inline-block; margin-top:12px; font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; background:#eef1f4; }
+  .note { margin-top:28px; font-size:12.5px; line-height:1.6; opacity:.55; background:rgba(255,255,255,.6); border-radius:16px; padding:14px 18px; }
+  .note code { background:#fff; padding:1px 6px; border-radius:6px; font-size:12px; }
+</style>
 </head>
 <body>
-<script>location.replace("/PIBSlibs/PIBShums/demo/");</script>
+<div class="wrap">
+  <header>
+    <div class="logo">P</div>
+    <div>
+      <h1>PIBS</h1>
+      <p class="sub">Проводник по проектам — всё живёт в одном репозитории, каждый проект по своему пути.</p>
+    </div>
+  </header>
+
+  <div class="grid">
+    <a class="card" href="/PIBSlibs/PIBShums/demo/">
+      <div class="ava" style="background:#5b8def">Л</div>
+      <b>Люди · PIBShums</b>
+      <div class="path">/PIBSlibs/PIBShums/demo/</div>
+      <p>Редактор персонажей: тело, морфы, одежда из пака, cloth-симуляция ткани, анимации и боевые позы.</p>
+      <span class="tag">библиотека людей</span>
+    </a>
+
+    <a class="card" href="/PIBSlibs/PIBSanmls/demo/">
+      <div class="ava" style="background:#7a9e4f">Ж</div>
+      <b>Животные и общий мир · PIBSanmls</b>
+      <div class="path">/PIBSlibs/PIBSanmls/demo/</div>
+      <p>23 вида животных с авторскими анимациями. Люди и животные в одном мире: физика, коллизии, поведение, импорт OBJ-одежды.</p>
+      <span class="tag">библиотека животных + shared world</span>
+    </a>
+
+    <a class="card" href="/PIBSengine/games/demo/">
+      <div class="ava" style="background:#b06ab0">И</div>
+      <b>Игры · PIBSengine</b>
+      <div class="path">/PIBSengine/games/demo/</div>
+      <p>Движок и демо-игры на canvas.</p>
+      <span class="tag">движок</span>
+    </a>
+
+    <div class="card off">
+      <div class="ava" style="background:#9aa0a6">E</div>
+      <b>PIBSemu</b>
+      <div class="path">/PIBSemu/</div>
+      <p>Сервисные Node-инструменты для обработки ассетов. Веб-страницы нет — работает локально.</p>
+      <span class="tag">node · без веб-интерфейса</span>
+    </div>
+  </div>
+
+  <p class="note">
+    Как это деплоится: Vercel всегда отдаёт весь репозиторий. Главная ссылка — production из ветки <code>main</code>,
+    а у каждого pull request есть своя Preview-ссылка на ту же ветку — так ветки тестируются до мерджа.
+    Проекты разделяются путями внутри репозитория, а переключаться между ними можно плашкой в шапке каждого демо.
+  </p>
+</div>
 </body>
 </html>

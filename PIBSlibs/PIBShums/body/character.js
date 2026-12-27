@@ -210,7 +210,7 @@ export class Character {
   }
   _syncWear() {
     const want = this._wearList(), wantKeys = new Set(want.map(x => x.key)); let changed = false;
-    for (const [k, rec] of [...this.avatar.proxies.entries()]) if (k.startsWith('x:') && (!wantKeys.has(k) || rec.stale)) { this.avatar._rm(k); changed = true; }
+    for (const [k, rec] of [...this.avatar.proxies.entries()]) if (k.startsWith('x:') && (!wantKeys.has(k) || rec.stale)) { if (rec.clothMesh) { rec.clothMesh.removeFromParent(); rec.clothMesh.geometry.dispose(); rec.clothMesh.material.dispose(); } this.avatar._rm(k); changed = true; }
     for (const w of want) {
       const old = this.avatar.proxies.get(w.key);
       if (old) { this._tintRec(old, w); continue; }
@@ -218,7 +218,7 @@ export class Character {
     }
     return changed;
   }
-  _tintRec(rec, w) { const c = this.state.wearColor[w.slot]; if (c) rec.mesh.material.color.set(c); else if (w.it.tint) rec.mesh.material.color.setRGB(...w.p.color); if (w.slot === 'nails') rec.mesh.material.color.set(this.state.nailColor); if (w.slot === 'toenails') rec.mesh.material.color.set(this.state.toeColor); }
+  _tintRec(rec, w) { const c = this.state.wearColor[w.slot]; if (c) rec.mesh.material.color.set(c); else if (w.it.tint) rec.mesh.material.color.setRGB(...w.p.color); if (w.slot === 'nails') rec.mesh.material.color.set(this.state.nailColor); if (w.slot === 'toenails') rec.mesh.material.color.set(this.state.toeColor); if (rec.clothMesh) rec.clothMesh.material.color.copy(rec.mesh.material.color); }
   _makeRec(w) {
     const { p, it, slot } = w, n = p.n, mh = this.avatar.mh;
     
@@ -254,6 +254,7 @@ export class Character {
     mesh.userData.hv = slot === 'beard' ? { kind: -1 } : isHair ? { kind: 1, loose: 0 } : (slot === 'glasses' || slot === 'nails' || slot === 'toenails' || slot === 'gloves') ? { kind: -1 } : { kind: 2, loose: lo };
     mesh.userData.layer = slot;
     const rec = { meta: { kind: 'clothes', id: it.id + ':' + p.name, scale: p.scale, tintable: false }, mesh, refs, refw, offs, seams: undefined, x: true, slot, it };
+    if (it.cloth) rec.clothPending = true;
     this._tintRec(rec, w);
     return rec;
   }
@@ -279,10 +280,142 @@ export class Character {
         else if (cSlot === 'hat' || cSlot === 'headwear') d = 0.0032;
         else d = 0.0020 + uwD;
       }
-      if (!d) continue;
       const g = rec.mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal;
-      for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + nor.getX(i) * d, pos.getY(i) + nor.getY(i) * d, pos.getZ(i) + nor.getZ(i) * d);
+      if (d) for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + nor.getX(i) * d, pos.getY(i) + nor.getY(i) * d, pos.getZ(i) + nor.getZ(i) * d);
+      if (rec.x) this._morphPush(rec);
       pos.needsUpdate = true;
+    }
+  }
+  _morphPush(rec) {
+    // DISABLED (2026-12-26): lab-verified (diag113/114) that pushing bind verts
+    // against the body SDF tears tight cloth (suitie sleeves shredded at idle
+    // with push ON in both signed and parity variants, clean with it OFF) and
+    // does not fix the leggings chord hole (diag96/111). Pack-side clearance
+    // plus sim capsules carry collision instead.
+    return;
+    // Push cloth verts out of the ACTUAL (morphed) body surface using an exact
+    // triangle SDF in bind space. Pack clearance is fitted to the neutral base,
+    // but gender/build morphs move the surface by up to ~20mm (female calf),
+    // enough to poke through tight items. Vertex-nearest SDF lies on thin
+    // limbs (shin front) — triangle SDF is exact everywhere.
+    const bg = this.avatar.body.geometry, bp = bg.attributes.position, bnA = bg.attributes.normal;
+    if (!bp || !bnA) return;
+    if (!this._triHash || this._triHashSrc !== bg) {
+      const cell = 0.04, hash = new Map(), tris = [];
+      const idxA = bg.index ? bg.index.array : null;
+      const nT = idxA ? idxA.length / 3 : bp.count / 3;
+      for (let t = 0; t < nT; t++) {
+        const a = idxA ? idxA[t * 3] : t * 3, b = idxA ? idxA[t * 3 + 1] : t * 3 + 1, c = idxA ? idxA[t * 3 + 2] : t * 3 + 2;
+        const cx = (bp.getX(a) + bp.getX(b) + bp.getX(c)) / 3, cy = (bp.getY(a) + bp.getY(b) + bp.getY(c)) / 3, cz = (bp.getZ(a) + bp.getZ(b) + bp.getZ(c)) / 3;
+        tris.push(a, b, c);
+        const k = Math.floor(cx / cell) + ',' + Math.floor(cy / cell) + ',' + Math.floor(cz / cell);
+        let arr = hash.get(k); if (!arr) { arr = []; hash.set(k, arr); } arr.push(tris.length / 3 - 1);
+      }
+      this._triHash = hash; this._triHashSrc = bg; this._bodyTris = tris; this._triCell = cell;
+    }
+    const hash = this._triHash, tris = this._bodyTris, cell = this._triCell;
+    const pos = rec.mesh.geometry.attributes.position;
+    const cp = (px, py, pz, a, b, c) => {
+      const ax = bp.getX(a), ay = bp.getY(a), az = bp.getZ(a);
+      const bx = bp.getX(b), by = bp.getY(b), bz = bp.getZ(b);
+      const cx2 = bp.getX(c), cy2 = bp.getY(c), cz2 = bp.getZ(c);
+      const abx = bx - ax, aby = by - ay, abz = bz - az;
+      const acx = cx2 - ax, acy = cy2 - ay, acz = cz2 - az;
+      const apx = px - ax, apy = py - ay, apz = pz - az;
+      const d00 = abx * abx + aby * aby + abz * abz, d01 = abx * acx + aby * acy + abz * acz, d11 = acx * acx + acy * acy + acz * acz;
+      const d20 = apx * abx + apy * aby + apz * abz, d21 = apx * acx + apy * acy + apz * acz;
+      const den = d00 * d11 - d01 * d01;
+      let u = 0, v = 0, w = 1;
+      if (Math.abs(den) > 1e-18) { v = (d11 * d20 - d01 * d21) / den; w = (d00 * d21 - d01 * d20) / den; u = 1 - v - w; }
+      let qx, qy, qz, uu, vv, ww;
+      if (u >= 0 && v >= 0 && w >= 0) {
+        qx = ax + abx * v + acx * w; qy = ay + aby * v + acy * w; qz = az + abz * v + acz * w; uu = u; vv = v; ww = w;
+      } else {
+        let bd = 1e18; qx = ax; qy = ay; qz = az; uu = 1; vv = 0; ww = 0;
+        const seg = (x0, y0, z0, x1, y1, z1, ua, ub, uc, va, vb, vc) => {
+          const ex = x1 - x0, ey = y1 - y0, ez = z1 - z0;
+          const ee = ex * ex + ey * ey + ez * ez;
+          let t = ee > 1e-18 ? ((px - x0) * ex + (py - y0) * ey + (pz - z0) * ez) / ee : 0;
+          t = Math.max(0, Math.min(1, t));
+          const q2x = x0 + ex * t, q2y = y0 + ey * t, q2z = z0 + ez * t;
+          const dd = (px - q2x) * (px - q2x) + (py - q2y) * (py - q2y) + (pz - q2z) * (pz - q2z);
+          if (dd < bd) { bd = dd; qx = q2x; qy = q2y; qz = q2z; uu = ua + (va - ua) * t; vv = ub + (vb - ub) * t; ww = uc + (vc - uc) * t; }
+        };
+        seg(ax, ay, az, bx, by, bz, 1, 0, 0, 0, 1, 0);
+        seg(bx, by, bz, cx2, cy2, cz2, 0, 1, 0, 0, 0, 1);
+        seg(cx2, cy2, cz2, ax, ay, az, 0, 0, 1, 1, 0, 0);
+      }
+      return [qx, qy, qz, uu, vv, ww];
+    };
+    // Inside/outside by ray-crossing parity along the surface normal --
+    // robust at concave creases (ankle front, armpits, elbow) where the
+    // interpolated-normal sign lies about which side of the sheet the
+    // point is on (closest triangle may belong to the adjacent sheet).
+    const _mtHit = (ox, oy, oz, dx, dy, dz, a, b, c) => {
+      const ax = bp.getX(a), ay = bp.getY(a), az = bp.getZ(a);
+      const e1x = bp.getX(b) - ax, e1y = bp.getY(b) - ay, e1z = bp.getZ(b) - az;
+      const e2x = bp.getX(c) - ax, e2y = bp.getY(c) - ay, e2z = bp.getZ(c) - az;
+      const pvx = dy * e2z - dz * e2y, pvy = dz * e2x - dx * e2z, pvz = dx * e2y - dy * e2x;
+      const det = e1x * pvx + e1y * pvy + e1z * pvz;
+      if (Math.abs(det) < 1e-12) return false;
+      const tvx = ox - ax, tvy = oy - ay, tvz = oz - az;
+      const inv = 1 / det;
+      const u = (tvx * pvx + tvy * pvy + tvz * pvz) * inv;
+      if (u < -1e-9 || u > 1 + 1e-9) return false;
+      const qx = tvy * e1z - tvz * e1y, qy = tvz * e1x - tvx * e1z, qz = tvx * e1y - tvy * e1x;
+      const v = (dx * qx + dy * qy + dz * qz) * inv;
+      if (v < -1e-9 || u + v > 1 + 1e-9) return false;
+      const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+      return t > 1e-6;
+    };
+    const _insideParity = (px, py, pz, nx, ny, nz) => {
+      const seen = new Set();
+      for (let s = 1; s <= 16; s++) {
+        const t = s * 0.02;
+        const sx = Math.floor((px + nx * t) / cell), sy = Math.floor((py + ny * t) / cell), sz = Math.floor((pz + nz * t) / cell);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+          const arr = hash.get((sx + dx) + ',' + (sy + dy) + ',' + (sz + dz));
+          if (arr) for (const ti of arr) seen.add(ti);
+        }
+      }
+      let cnt = 0;
+      for (const ti of seen) {
+        if (_mtHit(px, py, pz, nx, ny, nz, tris[ti * 3], tris[ti * 3 + 1], tris[ti * 3 + 2])) cnt++;
+      }
+      return (cnt % 2) === 1;
+    };
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+        const cx = Math.floor(px / cell), cy = Math.floor(py / cell), cz = Math.floor(pz / cell);
+        let bd2 = 1e18, bq = null;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+          const arr = hash.get((cx + dx) + ',' + (cy + dy) + ',' + (cz + dz));
+          if (!arr) continue;
+          for (const ti of arr) {
+            const a = tris[ti * 3], b = tris[ti * 3 + 1], c = tris[ti * 3 + 2];
+            const q = cp(px, py, pz, a, b, c);
+            const dd = (px - q[0]) * (px - q[0]) + (py - q[1]) * (py - q[1]) + (pz - q[2]) * (pz - q[2]);
+            if (dd < bd2) { bd2 = dd; bq = [q, a, b, c]; }
+          }
+        }
+        if (!bq) continue;
+        const [q, a, b, c] = bq;
+        let nx = bnA.getX(a) * q[3] + bnA.getX(b) * q[4] + bnA.getX(c) * q[5];
+        let ny = bnA.getY(a) * q[3] + bnA.getY(b) * q[4] + bnA.getY(c) * q[5];
+        let nz = bnA.getZ(a) * q[3] + bnA.getZ(b) * q[4] + bnA.getZ(c) * q[5];
+        const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        const ud = Math.sqrt(bd2);
+        let sdist = (px - q[0]) * nx + (py - q[1]) * ny + (pz - q[2]) * nz;
+        let inside = sdist < 0;
+        if (sdist < 0.010) {
+          const push = Math.min(0.010 - sdist, 0.04);
+          let dx = nx, dy = ny, dz = nz;
+          if (inside && ud > 1e-9) { dx = (q[0] - px) / ud; dy = (q[1] - py) / ud; dz = (q[2] - pz) / ud; }
+          pos.setXYZ(i, px + dx * push, py + dy * push, pz + dz * push);
+        }
+      }
     }
   }
   _patchMaterials() {
@@ -904,11 +1037,170 @@ export class Character {
     this._author(dt);
     if (this._skipSolve) { this._aFromTarget(); this._skipSolve = false; } else this._solve();
     if (Object.keys(this.ctrl.ik).length && !(this.rag && this.rag.active)) { this._applyPose(dt, true); this._applyIK(); this._solve(); }
-    this._applyPose(dt); this._reactStep(dt); this._physics(dt); this._blink(dt); this._fxStep(dt);
+    this._applyPose(dt); this._reactStep(dt); this._physics(dt); this._clothStep(dt); this._blink(dt); this._fxStep(dt);
     if (this.paintDirty && !this._busy) { const now = performance.now(); if (!this._lastBake || now - this._lastBake >= 120) { this._lastBake = now; try { this.bakePaint(); } catch (e) { console.warn('bake', e); this.paintDirty = false; this._bakeErr = 'краска: ' + String(e && e.message || e).slice(0, 110); } } }
   }
 
    
+
+  _clothInit(rec) {
+    const src = rec.mesh, geo = src.geometry, posA = geo.attributes.position;
+    const n = posA.count, rest = Float32Array.from(posA.array);
+    const idxA = geo.index.array;
+    const eset = new Set(), eu = [], ev = [];
+    for (let f = 0; f < idxA.length; f += 3) {
+      const tri = [idxA[f], idxA[f + 1], idxA[f + 2]];
+      for (let e = 0; e < 3; e++) {
+        let a = tri[e], b = tri[(e + 1) % 3]; if (a > b) { const t = a; a = b; b = t; }
+        const key = a * n + b;
+        if (!eset.has(key)) { eset.add(key); eu.push(a); ev.push(b); }
+      }
+    }
+    const elen = new Float32Array(eu.length);
+    for (let e = 0; e < eu.length; e++) { const a = eu[e] * 3, b = ev[e] * 3; elen[e] = Math.hypot(rest[b] - rest[a], rest[b + 1] - rest[a + 1], rest[b + 2] - rest[a + 2]); }
+    const si = geo.attributes.skinIndex.array, sw = geo.attributes.skinWeight.array;
+    const anchor = new Set([this.idx.Hips, this.idx.Spine, this.idx.Spine1, this.idx.Spine2].filter(v => v !== undefined));
+    if (!this._legSegsRest) {
+      const P = k => this.rpos[this.idx[k]] ? this.rpos[this.idx[k]].clone() : null;
+      this._legSegsRest = [];
+      for (const sd of ['Left', 'Right']) {
+        const up = P(sd + 'UpLeg'), kn = P(sd + 'Leg'), ft = P(sd + 'Foot');
+        if (up && kn) this._legSegsRest.push([up, kn, 0.10]);
+        if (kn && ft) this._legSegsRest.push([kn, ft, 0.075]);
+        const ar = P(sd + 'Arm'), fo = P(sd + 'ForeArm'), hd = P(sd + 'Hand');
+        if (ar && fo) this._legSegsRest.push([ar, fo, 0.052]);
+        if (fo && hd) this._legSegsRest.push([fo, hd, 0.045]);
+      }
+    }
+    const pinned = new Uint8Array(n);
+    const tv = new V3();
+    for (let i = 0; i < n; i++) {
+      let bw = 0, bb = -1;
+      for (let j = 0; j < 4; j++) { const w = sw[i * 4 + j]; if (w > bw) { bw = w; bb = si[i * 4 + j]; } }
+      if (bw >= 0.5 && anchor.has(bb)) { pinned[i] = 1; continue; }
+      tv.set(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
+      for (const [a, b, r] of this._legSegsRest) {
+        const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+        const t = clamp(((tv.x - a.x) * abx + (tv.y - a.y) * aby + (tv.z - a.z) * abz) / Math.max(1e-9, abx * abx + aby * aby + abz * abz), 0, 1);
+        const dx = tv.x - (a.x + abx * t), dy = tv.y - (a.y + aby * t), dz = tv.z - (a.z + abz * t);
+        if (dx * dx + dy * dy + dz * dz < (r + 0.018) * (r + 0.018)) { pinned[i] = 1; break; }
+      }
+    }
+    const geo2 = geo.clone();
+    geo2.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    const mat2 = src.material.clone();
+    mat2.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', ''); };
+    mat2.customProgramCacheKey = () => 'clothsim1';
+    const vis = new THREE.Mesh(geo2, mat2);
+    vis.frustumCulled = false; vis.castShadow = true; vis.receiveShadow = true;
+    vis.name = 'clothsim-' + rec.it.id;
+    this.group.add(vis);
+    src.visible = false;
+    rec.clothMesh = vis;
+    rec._cloth = { n, rest, eu: Int32Array.from(eu), ev: Int32Array.from(ev), elen, pinned, pos: Float32Array.from(rest), prev: Float32Array.from(rest), pt: Float32Array.from(rest), ppt: Float32Array.from(rest) };
+  }
+  _clothStep(dt) {
+    const pr = this.avatar && this.avatar.proxies;
+    if (!pr || !(dt > 0)) return;
+    let any = false;
+    for (const rec of pr.values()) if (rec.clothPending || rec._cloth) { any = true; break; }
+    if (!any) return;
+    this.group.updateMatrixWorld(true);
+    const grav = new V3(0, -9.82, 0).applyQuaternion(this.group.quaternion.clone().invert());
+    const seg = (k1, k2, r) => {
+      const i1 = this.idx[k1], i2 = this.idx[k2];
+      if (i1 === undefined || i2 === undefined) return null;
+      return [this.group.worldToLocal(this.bones[i1].getWorldPosition(new V3())), this.group.worldToLocal(this.bones[i2].getWorldPosition(new V3())), r];
+    };
+    const segs = [seg('Hips', 'Spine2', 0.165), seg('Spine2', 'Neck', 0.15), seg('LeftUpLeg', 'LeftLeg', 0.10), seg('LeftLeg', 'LeftFoot', 0.075), seg('RightUpLeg', 'RightLeg', 0.10), seg('RightLeg', 'RightFoot', 0.075), seg('LeftArm', 'LeftForeArm', 0.058), seg('LeftForeArm', 'LeftHand', 0.05), seg('RightArm', 'RightForeArm', 0.058), seg('RightForeArm', 'RightHand', 0.05)].filter(Boolean);
+    let floorY = 0;
+    for (const s of ['Left', 'Right']) { const i = this.idx[s + 'Foot']; if (i !== undefined) floorY = Math.min(floorY, this.group.worldToLocal(this.bones[i].getWorldPosition(new V3())).y); }
+    const tv = new V3();
+    for (const rec of pr.values()) {
+      if (rec.clothPending && !rec._cloth) {
+        const pa = rec.mesh.geometry.attributes.position;
+        if (!pa || Math.abs(pa.getX(0)) + Math.abs(pa.getY(0)) + Math.abs(pa.getZ(0)) < 1e-6) continue;
+        try { this._clothInit(rec); } catch (e) { rec.clothPending = false; console.warn('cloth init', e); }
+        if (!rec._cloth) continue;
+      }
+      const C = rec._cloth; if (!C) continue;
+      const src = rec.mesh;
+      try {
+        if (!src.skeleton) throw new Error('no skeleton');
+        src.skeleton.update();
+        const { n, pos, prev, pt, ppt, pinned, eu, ev, elen } = C;
+        const bm = src.skeleton.boneMatrices;
+        const gp0 = src.geometry.attributes.position.array, gsi = src.geometry.attributes.skinIndex.array, gsw = src.geometry.attributes.skinWeight.array;
+        ppt.set(pt);
+        for (let i = 0; i < n; i++) {
+          const j = i * 3, rx = gp0[j], ry = gp0[j + 1], rz = gp0[j + 2];
+          let x = 0, y = 0, z = 0;
+          for (let k = 0; k < 4; k++) {
+            const w = gsw[i * 4 + k]; if (!w) continue;
+            const o = gsi[i * 4 + k] * 16;
+            x += (bm[o] * rx + bm[o + 4] * ry + bm[o + 8] * rz + bm[o + 12]) * w;
+            y += (bm[o + 1] * rx + bm[o + 5] * ry + bm[o + 9] * rz + bm[o + 13]) * w;
+            z += (bm[o + 2] * rx + bm[o + 6] * ry + bm[o + 10] * rz + bm[o + 14]) * w;
+          }
+          pt[j] = x; pt[j + 1] = y; pt[j + 2] = z;
+        }
+        let bad = false;
+        for (let i = 0; i < n; i += 16) { const j = i * 3; if (!isFinite(pt[j]) || !isFinite(pos[j]) || Math.abs(pos[j]) > 50) { bad = true; break; } }
+        if (bad) { pos.set(pt); prev.set(pt); }
+        for (let i = 0; i < n; i++) { const j = i * 3, dx = pos[j] - pt[j], dy = pos[j + 1] - pt[j + 1], dz = pos[j + 2] - pt[j + 2]; if (dx * dx + dy * dy + dz * dz > 0.2) { pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; prev[j] = pt[j]; prev[j + 1] = pt[j + 1]; prev[j + 2] = pt[j + 2]; } }
+        const sub = 3, h = Math.min(dt, 1 / 20) / sub, gxh = grav.x * h * h, gyh = grav.y * h * h, gzh = grav.z * h * h;
+        const dynPin = C.dynPin || (C.dynPin = new Uint8Array(n));
+        dynPin.fill(0);
+        for (let i = 0; i < n; i++) { if (pinned[i]) continue; const j = i * 3, dx = pt[j] - ppt[j], dy = pt[j + 1] - ppt[j + 1], dz = pt[j + 2] - ppt[j + 2]; if (dx * dx + dy * dy + dz * dz > 0.0002) dynPin[i] = 1; }
+        for (let s2 = 0; s2 < sub; s2++) {
+          for (let i = 0; i < n; i++) {
+            const j = i * 3;
+            if (pinned[i] || dynPin[i]) { pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; prev[j] = ppt[j]; prev[j + 1] = ppt[j + 1]; prev[j + 2] = ppt[j + 2]; continue; }
+            const x = pos[j], y = pos[j + 1], z = pos[j + 2];
+            let vx = (x - prev[j]) * 0.985, vy = (y - prev[j + 1]) * 0.985, vz = (z - prev[j + 2]) * 0.985;
+            const vl = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vl > 0.08) { const f = 0.08 / vl; vx *= f; vy *= f; vz *= f; }
+            prev[j] = x; prev[j + 1] = y; prev[j + 2] = z;
+            pos[j] = x + vx + gxh; pos[j + 1] = y + vy + gyh; pos[j + 2] = z + vz + gzh;
+          }
+          for (let it2 = 0; it2 < 4; it2++) {
+            for (let e = 0; e < eu.length; e++) {
+              const a = eu[e], b = ev[e], ja = a * 3, jb = b * 3;
+              let dx = pos[jb] - pos[ja], dy = pos[jb + 1] - pos[ja + 1], dz = pos[jb + 2] - pos[ja + 2];
+              const d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < 1e-9) continue;
+              const wa = (pinned[a] || dynPin[a]) ? 0 : 1, wb = (pinned[b] || dynPin[b]) ? 0 : 1, ws = wa + wb; if (!ws) continue;
+              const f = (d - elen[e]) / d / ws;
+              dx *= f; dy *= f; dz *= f;
+              if (wa) { pos[ja] += dx * wa; pos[ja + 1] += dy * wa; pos[ja + 2] += dz * wa; }
+              if (wb) { pos[jb] -= dx * wb; pos[jb + 1] -= dy * wb; pos[jb + 2] -= dz * wb; }
+            }
+            for (let i = 0; i < n; i++) if (pinned[i] || dynPin[i]) { const j = i * 3; pos[j] = pt[j]; pos[j + 1] = pt[j + 1]; pos[j + 2] = pt[j + 2]; }
+          }
+          for (let i = 0; i < n; i++) {
+            if (pinned[i] || dynPin[i]) continue;
+            const j = i * 3; let x = pos[j], y = pos[j + 1], z = pos[j + 2]; let touched = false;
+            for (const [a, b, r] of segs) {
+              const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+              const t = clamp(((x - a.x) * abx + (y - a.y) * aby + (z - a.z) * abz) / Math.max(1e-9, abx * abx + aby * aby + abz * abz), 0, 1);
+              const cx = a.x + abx * t - x, cy = a.y + aby * t - y, cz = a.z + abz * t - z;
+              const d2 = cx * cx + cy * cy + cz * cz;
+              if (d2 < r * r && d2 > 1e-12) { const d = Math.sqrt(d2), f = (r - d) / d; x -= cx * f; y -= cy * f; z -= cz * f; touched = true; }
+            }
+            if (y < floorY + 0.006) y = floorY + 0.006;
+            pos[j] = x; pos[j + 1] = y; pos[j + 2] = z;
+            if (touched) { prev[j] = pos[j] - (pos[j] - prev[j]) * 0.35; prev[j + 1] = pos[j + 1] - (pos[j + 1] - prev[j + 1]) * 0.35; prev[j + 2] = pos[j + 2] - (pos[j + 2] - prev[j + 2]) * 0.35; }
+          }
+        }
+        const gp = rec.clothMesh.geometry.attributes.position;
+        gp.array.set(pos); gp.needsUpdate = true;
+        rec.clothMesh.geometry.computeVertexNormals();
+      } catch (e) {
+        console.warn('cloth step disabled for', rec.it && rec.it.id, e);
+        rec._cloth = null; rec.clothPending = false;
+        if (rec.clothMesh) { rec.clothMesh.visible = false; }
+        src.visible = true;
+      }
+    }
+  }
   clearFx() { this.fx = { pulls: [], hits: [], heat: 0 }; this.react = { state: 'none', t: 0 }; if (this.rag && this.rag.active) this._ragStop(); this.hitCount = 0; if (this.ctrl) { this.ctrl.ik = {}; } }
   nearestBone(worldPt) {
     let best = null, bd = 1e9; const v = new V3(); const keys = ['Head', 'Neck', 'Spine2', 'Spine1', 'Spine', 'Hips', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'];

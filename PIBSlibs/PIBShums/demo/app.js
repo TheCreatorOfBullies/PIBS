@@ -658,7 +658,15 @@ function stepSocial(dt) {
   else if (m === 'massage') { if (A.react.state === 'none' || A.react.state === 'flinch') { const back = B.toWorldDir(new V3(0, 0, -B.F)).setY(0).normalize(); const kPos = 1 - Math.exp(-dt * 2.2); A.group.position.lerp(B.group.position.clone().addScaledVector(back, .44), kPos); A.group.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), yawTo(A, B.group.position.clone().sub(A.group.position).setY(0))), kPos); } const u = clamp(t / 1.2, 0, 1); const sq = Math.sin(t * 3) * .015;
     ik(A, 'LeftHand', { fn: () => B.bonePos('LeftArm').add(new V3(0, .03 + sq, 0)), w: u, pole: A._cs(.7, -.2, -.3) }); ik(A, 'RightHand', { fn: () => B.bonePos('RightArm').add(new V3(0, .03 - sq, 0)), w: u, pole: A._cs(-.7, -.2, -.3) }); B.setMood('joy', .4); }
   else if (m === 'fight') {
-    placePair(A, B, .88, dt); for (const [at, df] of [[A, B], [B, A]]) {
+    { const pa = A.group.position, pb = B.group.position; const mid = pa.clone().add(pb).multiplyScalar(.5).setY(0);
+      const dir = pb.clone().sub(pa).setY(0); const dl = dir.length(); if (dl > 1e-4) dir.normalize(); else dir.set(1, 0, 0);
+      const perp = new V3(-dir.z, 0, dir.x); const d = .9 + Math.sin(t * 1.4) * .13 + ((A.react.state === 'flinch' || B.react.state === 'flinch') ? .18 : 0);
+      const sway = Math.sin(t * .8) * .28, kk = 1 - Math.exp(-dt * 2.6);
+      for (const [c, sgn] of [[A, -1], [B, 1]]) { if (c.react.state !== 'none' && c.react.state !== 'flinch') continue;
+        const tg = mid.clone().addScaledVector(dir, sgn * d / 2).addScaledVector(perp, sway * sgn);
+        c.group.position.lerp(tg, kk);
+        c.group.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), yawTo(c, dir.clone().multiplyScalar(-sgn))), kk); } }
+    for (const [at, df] of [[A, B], [B, A]]) {
       if (at.react.state !== 'none' || df.react.state === 'fall' || df.react.state === 'lie' || df.react.state === 'getup') continue; at.nextPunch -= dt; const cyc = (at._time * 1.2) % 2;
       const peak = (cyc > .3 && cyc < .4) || (cyc > 1.3 && cyc < 1.4);
       if (peak && !at._punched) { at._punched = true; if (Math.random() < .8) { const tgt = df.bonePos(Math.random() < .35 ? 'Head' : 'Spine2'); const fist = at.bonePos(cyc < 1 ? 'LeftHand' : 'RightHand'); if (fist.distanceTo(tgt) < .5) { const n = at.group.position.clone().sub(df.group.position).setY(0).normalize(); df.hit(tgt, n, .85 + Math.random() * .5); } } } if (!peak) at._punched = false;
@@ -668,6 +676,34 @@ function stepSocial(dt) {
 window.addEventListener('keydown', e => { if (e.key === 'Escape') setTool('orbit'); });
 
  
+function stepWander(dt) {
+  if (social.mode || chars.length < 2) return;
+  for (const c of chars) {
+    if (c === C() || !c.ready) continue;
+    if (c.react && c.react.state !== 'none' && c.react.state !== 'flinch') continue;
+    if (c.rag && c.rag.active) continue;
+    const w = c._wander || (c._wander = { tgt: null, wait: 1 + Math.random() * 3, clipName: null, spd: 1.05 });
+    if (w.tgt) {
+      const p = c.group.position, to = w.tgt.clone().sub(p).setY(0), d = to.length();
+      if (d < .14) { w.tgt = null; w.wait = 2.5 + Math.random() * 4; playByName(c, defaultIdle(c)); continue; }
+      to.normalize();
+      const sp = (c.clip && c.animName === w.clipName && c.clip.speed) ? c.clip.speed : w.spd;
+      p.addScaledVector(to, Math.min(d, sp * dt));
+      const k = 1 - Math.exp(-dt * 4);
+      c.group.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), yawTo(c, to)), k);
+    } else {
+      w.wait -= dt;
+      if (w.wait <= 0) {
+        const fem = sexOf(c) === 'f';
+        w.clipName = Math.random() < .12 ? (fem ? 'F_Run_001' : 'M_Run_001') : (fem ? 'F_Walk_002' : 'M_Walk_001');
+        w.spd = /Run/.test(w.clipName) ? 2.6 : 1.05;
+        const a = Math.random() * Math.PI * 2, r = .7 + Math.random() * 1.2;
+        w.tgt = new V3(Math.cos(a) * r, 0, Math.sin(a) * r * .75);
+        playByName(c, w.clipName);
+      }
+    }
+  }
+}
 function separateChars(dt) {
   for (const c of chars) { try { c._capsuleEnsure && c._capsuleEnsure(); c._capsuleSync && c._capsuleSync(dt); } catch (e) {} }
   if (chars.length < 2) return;
@@ -691,6 +727,7 @@ const clock = new THREE.Clock(); let frameId = 0;
 renderer.setAnimationLoop(() => { try {
   const dt = Math.min(clock.getDelta(), .05); Character.frameId = ++frameId;
   try { stepSocial(dt); } catch (e) { if (!window.__e1) { window.__e1 = 1; console.error('social', e); } }
+  try { stepWander(dt); } catch (e) { if (!window.__e3) { window.__e3 = 1; console.error('wander', e); } }
   try { separateChars(dt); } catch (e) { if (!window.__e2) { window.__e2 = 1; console.error('separate', e); } }
   for (const c of chars) { try { c.update(dt); } catch (err) { if (!window.__errShown) { window.__errShown = 1; console.error('update error', err); } } }
   const be = C()._bakeErr; if (be && statusEl.lastElementChild.textContent !== be) statusEl.lastElementChild.textContent = be; else if (!be && statusEl.lastElementChild.textContent.startsWith('краска:')) statusEl.lastElementChild.textContent = 'готов';

@@ -1,0 +1,27 @@
+# PIBSanmls asset licenses
+
+All animal meshes and animation clips in `assets/` are by **Quaternius**,
+released under **CC0 1.0 Universal (public domain)** — free to use in any
+project, commercial included, no credit required. Credit is given anyway.
+
+Sources:
+
+- Ultimate Animated Animal Pack (Alpaca, Bull, Cow, Deer, Donkey, Fox,
+  Horse, Horse_White, Husky, ShibaInu, Stag, Wolf) —
+  https://quaternius.com/packs/ultimateanimatedanimals.html
+  Files mirrored as GLB in
+  https://github.com/trebeljahr/quaternius-showcase (`public/glb/animals_pack`, CC0).
+- Animated Dinosaur Pack (Apatosaurus, Parasaurolophus, Stegosaurus, Trex,
+  Triceratops, Velociraptor) — https://quaternius.com/packs/animateddinosaurs.html
+  Same mirror (`public/glb/dinosaurs_pack`, CC0).
+- Fish models (Clownfish, BlueTang, Anglerfish, GoblinShark, Goldfish, Koi) —
+  Quaternius cute fish pack, CC0, same mirror (`public/glb/cute_fish_pack`).
+- Pig, Sheep — Quaternius farm animals (CC0), glTF edition mirrored in
+  https://github.com/cdomotor-g/game1 (`assets/models/quaternius-farm`),
+  originally from the public copy of the July 2021 Quaternius pack.
+
+Original pack pages: https://quaternius.com/ — support the author on Patreon
+if you can: https://www.patreon.com/quaternius
+
+No animation in this library is authored by PIBS. Every clip is played
+as-shipped by Quaternius; code only crossfades, retimes and moves the root.

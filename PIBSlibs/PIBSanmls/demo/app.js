@@ -309,9 +309,10 @@ function tabAnimals() {
     el('button', { class: 'btn pri', onclick: () => spawnAnimalUI(ui.entry, variantOf(ui.entry, ui.variantId)) }, ic('plus', 'Спавнить в мир')),
     el('button', { class: 'btn', onclick: randomSpawn }, ic('dices', 'Случайное'))));
   n.push(el('h3', {}, ic('activity', 'Поведение')));
-  n.push(el('div', { class: 'grid g3' },
+  n.push(el('div', { class: 'grid g2' },
     el('button', { class: 'btn sm', onclick: panic }, ic('siren', 'Паника')),
     el('button', { class: 'btn sm', onclick: callToHuman }, ic('megaphone', 'К человеку')),
+    el('button', { class: 'btn sm', onclick: () => { const a = ui.lastAnimal; if (!world || !a) { setMsg('Сначала спавните животное', true); return; } const ok = world.requestPet(a); setMsg(ok ? 'Человек идёт гладить…' : 'Животное довольно (человека рядом нет)'); } }, ic('hand', 'Погладить')),
     el('button', { class: 'btn sm', onclick: clearAnimals }, ic('eraser', 'Убрать'))));
   n.push(det('Анимации животного', true, clipsNode()));
   return n;
@@ -363,6 +364,17 @@ function tabWorld() {
   n.push(el('div', { class: 'row' }, el('span', { class: 'grow' }, 'Животных'), el('output', {}, String(counts.a))));
   n.push(el('div', { class: 'row' }, el('span', { class: 'grow' }, 'Людей'), el('output', {}, String(counts.h))));
   n.push(el('div', { class: 'row' }, el('span', { class: 'grow' }, 'Объектов'), el('output', {}, String(counts.p))));
+  n.push(el('h3', {}, ic('brain', 'Мозги NPC')));
+  if (world) {
+    let anyMind = false;
+    for (const a of world.actors) {
+      if (!a.mind) continue;
+      anyMind = true;
+      n.push(el('div', { class: 'row' }, el('span', { class: 'grow' }, a.kind === 'human' ? 'Человек' : (a.entry?.name || 'NPC')), el('output', { style: 'flex:1 1 auto;text-align:right' }, a.mind.describe())));
+    }
+    if (!anyMind) n.push(el('p', { class: 'note' }, 'Спавните животных и людей — здесь видно, что каждый из них сейчас «думает».'));
+  }
+  n.push(el('p', { class: 'note' }, 'Каждый NPC воспринимает мир (хищники, люди, стая), запоминает последнее виденное и выбирает действие по полезности: страх, голод, любопытство, привязанность, энергия. Люди болтают (Talking), гладят животных (Crouch), празднуют (Dances) и убегают от хищников.'));
   n.push(el('p', { class: 'note' }, 'Один мир на всех: у людей и животных есть физика (коллизии и расталкивание), животные ходят, пасутся, убегают от хищников и следуют за людьми, люди гуляют и болтают. Рыбы плавают в пруду справа. Анимации — только авторские (Quaternius, CC0; у людей — Ready Player Me mocap).'));
   return n;
 }

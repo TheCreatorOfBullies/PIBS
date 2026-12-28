@@ -25,3 +25,5 @@ if you can: https://www.patreon.com/quaternius
 
 No animation in this library is authored by PIBS. Every clip is played
 as-shipped by Quaternius; code only crossfades, retimes and moves the root.
+
+- `assets/animals/FoxKhronos.glb` — «Fox» из KhronosGroup glTF-Sample-Models (CC BY 4.0): настоящий риг с костями и авторскими клипами Survey/Walk/Run.

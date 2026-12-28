@@ -20,13 +20,18 @@ export const SECTIONS = [
 //   fish (pond laps)
 export const ANIMALS = [
   { id: 'dog', name: 'Собака', section: 'domestic', temperament: 'pet', height: 0.66, fit: 'height', radius: 0.34,
-    gait: { walk: 1.4, run: 5.5 }, variants: [
+    gait: { walk: 1.4, run: 6.5 }, variants: [
+      { id: 'barry', name: 'Бэрри (реальный пёс)', file: 'animals/BarryDog.glb', height: 0.62 },
       { id: 'husky', name: 'Хаски', file: 'animals/Husky.glb', height: 0.78 },
       { id: 'shiba', name: 'Сиба-ину', file: 'animals/ShibaInu.glb', height: 0.52 } ] },
+  { id: 'cat', name: 'Кошка', section: 'domestic', temperament: 'curious', height: 0.5, fit: 'height', radius: 0.28,
+    gait: { walk: 0.38, run: 0.95 }, variants: [
+      { id: 'vuena', name: 'Рыжая (Vuena)', file: 'animals/VuenaCat.glb' } ] },
   { id: 'horse', name: 'Лошадь', section: 'domestic', temperament: 'docile', height: 1.95, fit: 'height', radius: 0.58,
-    gait: { walk: 1.7, run: 8.5 }, variants: [
+    gait: { walk: 1.7, run: 7.5 }, variants: [
       { id: 'bay', name: 'Гнедая', file: 'animals/Horse.glb' },
-      { id: 'white', name: 'Белая', file: 'animals/Horse_White.glb' } ] },
+      { id: 'white', name: 'Белая', file: 'animals/Horse_White.glb' },
+      { id: 'morph', name: 'Классическая (three.js, галоп)', file: 'animals/HorseMorph.glb', clipMap: { horse_A_: 'run' }, morphGait: true, stride: 4.5, idlePhase: 0.6 } ] },
   { id: 'donkey', name: 'Осёл', section: 'farm', temperament: 'docile', height: 1.3, fit: 'height', radius: 0.44,
     gait: { walk: 1.4, run: 5.0 }, variants: [ { id: 'main', name: 'Осёл', file: 'animals/Donkey.glb' } ] },
   { id: 'cow', name: 'Корова', section: 'farm', temperament: 'docile', height: 1.55, fit: 'height', radius: 0.62,
@@ -48,7 +53,13 @@ export const ANIMALS = [
   { id: 'wolf', name: 'Волк', section: 'wild', temperament: 'predator', height: 0.85, fit: 'height', radius: 0.44,
     gait: { walk: 1.5, run: 8.0 }, variants: [ { id: 'main', name: 'Волк', file: 'animals/Wolf.glb' } ] },
   { id: 'fox', name: 'Лиса', section: 'wild', temperament: 'curious', height: 0.62, fit: 'height', radius: 0.32,
-    gait: { walk: 1.3, run: 6.0 }, variants: [ { id: 'main', name: 'Рыжая (Khronos)', file: 'animals/FoxKhronos.glb' }, { id: 'toon', name: 'Стилизованная', file: 'animals/Fox.glb' } ] },
+    gait: { walk: 0.5, run: 1.2 }, variants: [
+      { id: 'vuena', name: 'Рыжая (Vuena)', file: 'animals/VuenaFox.glb' },
+      { id: 'main', name: 'Рыжая (Khronos)', file: 'animals/FoxKhronos.glb' },
+      { id: 'toon', name: 'Стилизованная', file: 'animals/Fox.glb' } ] },
+  { id: 'owl', name: 'Сова', section: 'wild', temperament: 'curious', height: 0.45, fit: 'height', radius: 0.26,
+    gait: { walk: 0.32, run: 0.85 }, variants: [
+      { id: 'vuena', name: 'Сова (Vuena)', file: 'animals/VuenaOwl.glb', clipMap: { fly: 'run' }, stride: 0.55 } ] },
 
   { id: 'clownfish', name: 'Рыба-клоун', section: 'water', temperament: 'fish', height: 0.1, length: 0.22, fit: 'length', radius: 0.16,
     gait: { walk: 0.7, run: 2.0 }, variants: [ { id: 'main', name: 'Клоун-рыба', file: 'fish/Clownfish.glb' } ] },

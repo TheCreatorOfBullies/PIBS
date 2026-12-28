@@ -115,6 +115,14 @@ export class SharedWorld {
     try {
       if (kind === 'idleFallback') actor.ch.setAnimation('idle', { force: true });
       else if (actor.clips[kind]) actor.ch.setAnimation('clip', { clip: actor.clips[kind], force: true });
+      // Crouch_Walk is a moving clip; played in place for petting it must
+      // crawl (near-frozen crouched stance), not march on the spot.
+      if (actor.ch) {
+        if (kind === 'crouch' && actor.clips.crouch) {
+          actor.ch.speed = 0.12;
+          if (actor.ch.clipT === 0 && actor.clips.crouch.dur) actor.ch.clipT = actor.clips.crouch.dur * 0.3;
+        } else actor.ch.speed = 1;
+      }
     } catch (e) { console.warn('human setAnimation', e); }
   }
   humanSay(actor, text) { if (this.onTalk) this.onTalk(text, actor); }
@@ -168,7 +176,7 @@ export class SharedWorld {
         if (a.entry?.temperament === 'predator' && (!predator || d < predator.dist))
           predator = { actor: a, x: q.x, z: q.z, dist: d };
         if (!animal || d < animal.dist)
-          animal = { actor: a, x: q.x, z: q.z, dist: d, height: a.entry?.height || 1 };
+          animal = { actor: a, x: q.x, z: q.z, dist: d, height: a.entry?.height || 1, radius: a.radius || 0.4 };
       } else if (a.kind === 'human' && (!otherHuman || d < otherHuman.dist)) {
         otherHuman = { actor: a, x: q.x, z: q.z, dist: d };
       }
@@ -239,8 +247,7 @@ export class SharedWorld {
   }
 
   _humanThink(actor, dt) {
-    // Stationary clip action in progress (talk / dance / crouch-pet / watch):
-    // the human stands and plays an authored internet clip, facing its target.
+    // Stationary clip action in progress (talk / dance / crouch-pet / watch): the human stands and plays an authored internet clip, facing its target.
     if (actor.actT > 0) {
       actor.actT -= dt;
       if (actor._facePos) this._humanFaceToward(actor, actor._facePos.x, actor._facePos.z, dt);
@@ -248,23 +255,33 @@ export class SharedWorld {
       return;
     }
     const ch = actor.ch, g = ch.group;
-    const S = this._personSenses(actor);
-    const intent = actor.mind ? actor.mind.decide(dt, S) : { mode: 'idle', clip: 'idle' };
-    actor.intent = intent;
-    const faceP = intent.faceActor ? (intent.faceActor.pos || intent.faceActor.group?.position) : null;
-    actor._facePos = faceP || null;
-    if (intent.say) this.humanSay(actor, intent.say === '@chat' ? this._personPhrase(actor, S) : intent.say === '@flee' ? 'Осторожно, хищник!' : intent.say);
-    if (intent.mode === 'petact' && intent.actor) {
-      this._humanClip(actor, 'crouch');
-      actor.actT = intent.dur || 2.6;
-      this._petReaction(actor, intent.actor);
-      return;
+    // Re-decide on a think timer (like animals), not every frame: per-frame
+    // decisions made stroll/greet targets jump randomly and the human
+    // dithered in place. Movement executes the cached intent between thinks.
+    actor.thinkT = (actor.thinkT || 0) - dt;
+    actor._decideDt = (actor._decideDt || 0) + dt;
+    if (actor.thinkT <= 0 || !actor.intent) {
+      actor.thinkT = rand(0.6, 1.1);
+      const S = this._personSenses(actor);
+      const intent = actor.mind ? actor.mind.decide(actor._decideDt, S) : { mode: 'idle', clip: 'idle' };
+      actor._decideDt = 0;
+      actor.intent = intent;
+      const faceP = intent.faceActor ? (intent.faceActor.pos || intent.faceActor.group?.position) : null;
+      actor._facePos = faceP || null;
+      if (intent.say) this.humanSay(actor, intent.say === '@chat' ? this._personPhrase(actor, S) : intent.say === '@flee' ? 'Осторожно, хищник!' : intent.say);
+      if (intent.mode === 'petact' && intent.actor) {
+        this._humanClip(actor, 'crouch');
+        actor.actT = intent.dur || 2.6;
+        this._petReaction(actor, intent.actor);
+        return;
+      }
+      if (intent.clip === 'talk' || intent.clip === 'dance' || intent.clip === 'crouch' || intent.mode === 'rest') {
+        this._humanClip(actor, intent.mode === 'rest' ? 'idle' : intent.clip);
+        actor.actT = intent.dur || 2.8;
+        return;
+      }
     }
-    if (intent.clip === 'talk' || intent.clip === 'dance' || intent.clip === 'crouch') {
-      this._humanClip(actor, intent.clip);
-      actor.actT = intent.dur || 2.8;
-      return;
-    }
+    const intent = actor.intent;
     const need = intent.clip === 'run' ? 'run' : intent.clip === 'walk' ? 'walk' : intent.mode === 'flee' ? 'run' : null;
     if (!need) { this._humanClip(actor, 'idle'); return; }
     const clip = actor.clips[need];
@@ -272,8 +289,10 @@ export class SharedWorld {
     const dx = actor.target.x - g.position.x, dz = actor.target.z - g.position.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.45) {
+      // arrived: stop and re-decide right away (chat / pet / next goal)
       if (actor.clipName) actor.clipName = null;
       this._humanClip(actor, 'idle');
+      actor.thinkT = 0;
       return;
     }
     if (!clip) {

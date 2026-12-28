@@ -27,3 +27,7 @@ No animation in this library is authored by PIBS. Every clip is played
 as-shipped by Quaternius; code only crossfades, retimes and moves the root.
 
 - `assets/animals/FoxKhronos.glb` — «Fox» из KhronosGroup glTF-Sample-Models (CC BY 4.0): настоящий риг с костями и авторскими клипами Survey/Walk/Run.
+
+- Dog "Бэрри (реальный пёс)" (`BarryDog.glb`): Barry — PetFlow team, University of Hong Kong, CC BY 4.0 (photogrammetry dog, 42 bones, 21 animations).
+- Cat/Fox/Owl (Vuena) (`VuenaCat.glb`, `VuenaFox.glb`, `VuenaOwl.glb`): Vuena free animals, CC0 1.0 (12 authored animations each).
+- Horse "Классическая" (`HorseMorph.glb`): three.js examples model (MIT), morph-target gallop cycle, vertex colours.

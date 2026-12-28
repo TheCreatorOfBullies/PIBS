@@ -60,13 +60,21 @@ function classifyClip(name) {
   if (/death|die/.test(s)) return 'death';
   if (/attack|bite|headbutt|kick/.test(s)) return 'attack';
   if (/hitreact|hit/.test(s)) return 'hit';
+  if (/sit_down|sitdown/.test(s)) return 'sitDown';
+  if (/stand_up|get_up|getup/.test(s)) return 'getUp';
+  if (/lie_down|liedown/.test(s)) return 'lieDown';
+  if (/sleep/.test(s)) return 'sleep';
   if (/swim/.test(s)) return /fast|impulse/.test(s) ? 'swimFast' : 'swim';
   if (/eat/.test(s)) return 'eat';
   if (/gallop(?!_jump)|(^|_)run/.test(s)) return 'run';
   if (/jump/.test(s)) return 'jump';
+  if (/trot/.test(s)) return 'trot';
   if (/walk/.test(s)) return /slow/.test(s) ? 'walkSlow' : 'walk';
+  if (/tail_wag|wag|curious|call/.test(s)) return 'greet';
+  if (/paw/.test(s)) return 'paw';
+  if (/sit/.test(s)) return 'sit';
   if (/survey/.test(s)) return 'idle'; // Khronos Fox: Survey is its idle
-  if (/idle/.test(s)) return /headlow/.test(s) ? 'idleLow' : 'idle';
+  if (/idle|look/.test(s)) return /headlow/.test(s) ? 'idleLow' : 'idle';
   return 'other';
 }
 
@@ -122,13 +130,14 @@ export class AnimalAvatar {
     // clips are in-place (only body bob/sway tracks), so we just play them.
     this.mixer = new THREE.AnimationMixer(model);
     this.actions = {}; this.idles = [];
-    this._clipNames = [];
+    this._clipNames = []; this._allActs = [];
     for (const clip of gltf.animations || []) {
       const short = clip.name.split('|').pop();
       this._clipNames.push(short);
       const act = this.mixer.clipAction(clip);
-      const key = classifyClip(clip.name);
+      const key = (this.variant && this.variant.clipMap && this.variant.clipMap[short]) || classifyClip(clip.name);
       act.userData = { key, short };
+      this._allActs.push(act);
       if (key === 'idle') this.idles.push(act);
       if (!this.actions[key]) this.actions[key] = act;
     }
@@ -188,6 +197,8 @@ export class AnimalAvatar {
       const cx = (vis.min.x + vis.max.x) / 2, cz = (vis.min.z + vis.max.z) / 2;
       this.body.position.set(-cx * rel.x, -vis.min.y * rel.y, -cz * rel.z);
     }
+    this._bodyY0 = this.body.position.y;
+    this._freezeApplied = null;
     if (vis) {
       const foot = Math.max(vis.max.x - vis.min.x, vis.max.z - vis.min.z);
       this._radius = Math.min(2.2, Math.max(0.12, foot * 0.5 * Math.max(rel.x, rel.z) * 0.8));
@@ -204,7 +215,20 @@ export class AnimalAvatar {
   setParams(patch) { Object.assign(this.params, patch); this.applyParams(); }
 
   _playAction(act, fade = 0.3, oneShot = false) {
-    if (!act || this._cur === act) { if (act) this._cur = act; return; }
+    if (!act || this._cur === act) {
+      // aliased actions (morph walk==run) can be left stopped by gait
+      // measurement — restart rather than trusting the _cur pointer
+      if (act && !act.isRunning()) {
+        act.reset();
+        act.setLoop(oneShot ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+        act.clampWhenFinished = oneShot;
+        act.enabled = true;
+        act.setEffectiveWeight(1);
+        act.play();
+      }
+      if (act) this._cur = act;
+      return;
+    }
     const prev = this._cur;
     act.reset();
     act.setLoop(oneShot ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
@@ -216,18 +240,69 @@ export class AnimalAvatar {
     this._cur = act;
     this._oneShot = oneShot ? act : null;
   }
+  /** Lowest morphed vertex (world Y) — Box3 ignores morph influences. */
+  _morphMinY() {
+    let mn = Infinity;
+    const v = new THREE.Vector3(), tmp = new THREE.Vector3();
+    this.model.traverse(o => {
+      if (!o.isMesh || !o.morphTargetInfluences || !o.geometry.attributes.position) return;
+      const pos = o.geometry.attributes.position;
+      const morphs = o.geometry.morphAttributes.position || [];
+      const infl = o.morphTargetInfluences;
+      const step = Math.max(1, Math.floor(pos.count / 800));
+      for (let i = 0; i < pos.count; i += step) {
+        v.fromBufferAttribute(pos, i);
+        for (let m = 0; m < infl.length; m++) {
+          const w = infl[m]; if (!w || !morphs[m]) continue;
+          tmp.fromBufferAttribute(morphs[m], i); v.addScaledVector(tmp, w);
+        }
+        v.applyMatrix4(o.matrixWorld);
+        if (v.y < mn) mn = v.y;
+      }
+    });
+    return mn;
+  }
+
+  _unfreeze() {
+    if (this._freezeApplied != null && this.body && this._bodyY0 != null) this.body.position.y = this._bodyY0;
+    this._freezeApplied = null;
+  }
+
   play(key, fade = 0.3) {
-    if (key === 'idle' && this.idles.length) { const a = this.idles[Math.floor(Math.random() * this.idles.length)]; a.timeScale = 1; this._playAction(a, fade); return a; }
-    const a = this.actions[key] || this.actions.idle || this.idles[0];
+    if (key === 'idle' && this.idles.length) { this._unfreeze(); const a = this.idles[Math.floor(Math.random() * this.idles.length)]; a.timeScale = 1; this._playAction(a, fade); return a; }
+    let a = this.actions[key] || this.actions.idle || this.idles[0];
+    if (!a && this.actions.run && this.variant && this.variant.idlePhase != null) {
+      // morph-only rigs (three.js Horse): no stand clip — hold the gallop
+      // cycle at its most gathered phase as the idle pose, grounded once
+      a = this.actions.run;
+      a.timeScale = 0.04;
+      this._playAction(a, fade);
+      a.time = a.getClip().duration * this.variant.idlePhase;
+      const phase = this.variant.idlePhase;
+      if (this._freezeApplied !== phase && this.body && this._bodyY0 != null) {
+        this._freezeApplied = phase;
+        this.body.position.y = this._bodyY0;
+        this.mixer.update(0.001);
+        this.group.updateMatrixWorld(true);
+        const minY = this._morphMinY();
+        if (isFinite(minY)) this.body.position.y -= minY;
+      }
+      return a;
+    }
+    this._unfreeze();
     if (!a) return a; // fish rigs may have no idle/walk actions at all
     a.timeScale = (this._gaitTs && this._gaitTs[key]) || 1;
     this._playAction(a, fade);
     return a;
   }
   playClipByName(short, fade = 0.3) {
-    for (const k in this.actions) { const a = this.actions[k]; if (a.userData.short === short) { this.manual = { act: a, short }; this.state = 'manual'; this._playAction(a, fade, a.userData.key === 'attack' || a.userData.key === 'death' || a.userData.key === 'jump' || a.userData.key === 'hit'); return true; } }
-    for (const a of this.idles) if (a.userData.short === short) { this.manual = { act: a, short }; this.state = 'manual'; this._playAction(a, fade); return true; }
-    return false;
+    const a = (this._allActs || []).find(x => x.userData.short === short);
+    if (!a) return false;
+    this.manual = { act: a, short };
+    this.state = 'manual';
+    const oneShot = ['attack', 'death', 'jump', 'hit', 'sitDown', 'getUp', 'lieDown'].includes(a.userData.key);
+    this._playAction(a, fade, oneShot);
+    return true;
   }
 
   _resumeState() {
@@ -262,11 +337,49 @@ export class AnimalAvatar {
 
   _hop() { if (this.hopT < 0) { this.hopT = 0; const a = this.actions.jump || this.actions.idle; if (a) this._playAction(a, 0.15, true); } }
 
+  /** Stationary authored-clip performance (sit / tail-wag greet / sleep):
+   *  locomotion pauses, the brain re-decides after it mostly finishes. */
+  playAct(key, dur = 2) {
+    const a = this.actions[key];
+    if (!a) return false;
+    this.manual = null;
+    this.state = 'act'; this.stateT = 0; this._actDur = dur;
+    this.thinkT = Math.max(this.thinkT, dur * 0.75);
+    a.timeScale = 1;
+    this._playAction(a, 0.18, false);
+    return true;
+  }
+
+  _greetAct(dur = 1.8) {
+    if (this.playAct('greet', dur)) return true;
+    if (this.playAct('sit', dur + 0.5)) return true;
+    if (this.playAct('paw', dur)) return true;
+    this._hop();
+    return true;
+  }
+
+  /** Another NPC greeted us: turn to them and answer in kind. */
+  greetFrom(other) {
+    this.mind?.stimulus('social', 1);
+    const p = other && (other.pos || other.group?.position);
+    if (p) this._facePos = { x: p.x, z: p.z };
+    if (this.state !== 'flee' && this.state !== 'charge' && this.state !== 'attack' && !this.manual && this.mind?.energyOK !== false)
+      this._greetAct(rand(1.4, 2.2));
+  }
+
+  _playHop() {
+    if (this.actions.jump) { this._hop(); return; }
+    if (this.actions.greet || this.actions.sit) this._greetAct(rand(0.9, 1.4));
+  }
+
   /** A human petted this animal: bond grows, happy hop (or stick to the human). */
   reactPet(humanActor) {
     this.manual = null;
     this.mind?.stimulus('pet', 1);
-    if (humanActor && (this.entry.temperament === 'pet' || this.entry.temperament === 'curious')) {
+    const hp = humanActor ? (humanActor.pos || humanActor.group?.position) : null;
+    if (hp) this._facePos = { x: hp.x, z: hp.z };
+    if (this.actions.sit) this.playAct('sit', 2.6);
+    else if (humanActor && (this.entry.temperament === 'pet' || this.entry.temperament === 'curious')) {
       this.follow = humanActor; this.followT = 10; this.state = 'follow'; this.stateT = 0;
     } else this._hop();
   }
@@ -285,7 +398,7 @@ export class AnimalAvatar {
     if (!dur || dur <= 0 || !this._fwdVec) return null;
     // Terminal leg bones (Quaternius rigs end at *LowerLegL/R etc.)
     const legBones = [];
-    this.model.traverse(o => { if (o.isBone && /foot|toe|paw|hoof|leg|shin|cannon|fetlock/i.test(o.name) && !/upper/i.test(o.name)) legBones.push(o); });
+    this.model.traverse(o => { if (o.isBone && /foot|toe|paw|hoof|leg|limb|shin|cannon|fetlock/i.test(o.name) && !/upper/i.test(o.name)) legBones.push(o); });
     const isDesc = (o, anc) => { for (let n = o.parent; n; n = n.parent) if (n === anc) return true; return false; };
     let feet = legBones.filter(b => !legBones.some(o => o !== b && isDesc(o, b)));
     if (!feet.length) feet = legBones;
@@ -305,7 +418,7 @@ export class AnimalAvatar {
         for (let i = 0; i < pos.count && out.length < 240; i += stride) {
           let bw = 0, bb = -1;
           for (let j = 0; j < 4; j++) { const w = sw.getComponent(i, j); if (w > bw) { bw = w; bb = si.getComponent(i, j); } }
-          if (bb === bi && bw > 0.35) out.push({ m, i });
+          if (bb === bi && bw > 0.2) out.push({ m, i });
         }
         if (out.length) break;
       }
@@ -351,6 +464,7 @@ export class AnimalAvatar {
       this.mixer.update(dtS);
     }
     action.stop();
+    this._cur = null; // force _playAction to actually restart prevAct
     if (prevAct) this._playAction(prevAct, 0.1);
     const speeds = [];
     for (const arr of data) {
@@ -360,7 +474,7 @@ export class AnimalAvatar {
       const thr = mn + 0.25 * (mx - mn);
       let run = [];
       const flush = () => {
-        if (run.length >= 3) {
+        if (run.length >= 2) {
           const a = run[0], b = run[run.length - 1];
           const sl = (b.f - a.f) / Math.max(1e-6, b.t - a.t);
           if (sl < -0.05) speeds.push(-sl);
@@ -370,25 +484,47 @@ export class AnimalAvatar {
       for (const q of arr) { if (q.y <= thr) run.push(q); else flush(); }
       flush();
     }
+    if (!speeds.length) {
+      // Toy gaits (Vuena): hooves never clearly lift — measure median
+      // backward slope over fixed cycle segments instead.
+      const seg = [];
+      for (const arr of data) {
+        if (arr.length < 10) continue;
+        const W = Math.max(3, Math.floor(arr.length / 10));
+        for (let i = 0; i + W < arr.length; i += W) {
+          const a = arr[i], b = arr[i + W];
+          const sl = (b.f - a.f) / Math.max(1e-6, b.t - a.t);
+          if (sl < -0.02) seg.push(-sl);
+        }
+      }
+      if (seg.length) { seg.sort((a, b) => a - b); speeds.push(seg[Math.floor(seg.length / 2)]); }
+    }
     if (!speeds.length) return null;
     speeds.sort((a, b) => a - b);
     const med = speeds[Math.floor(speeds.length / 2)];
-    return (med > 0.15 && med < 45) ? med : null;
+    return (med > 0.03 && med < 45) ? med : null;
   }
 
   _measureGaits() {
     this._gait = {}; this._gaitTs = {};
+    const v8 = this.variant || {};
+    // morph-only rigs (three.js Horse) have one gallop clip for every gait
+    if (v8.morphGait && this.actions.run && !this.actions.walk) this.actions.walk = this.actions.run;
     for (const key of ['walk', 'run']) {
       const act = this.actions[key];
       if (!act) continue;
-      const v = this._measureGait(act);
+      let v = this._measureGait(act);
+      if (v8.stride) {
+        const sv = v8.stride / Math.max(0.01, act.getClip().duration);
+        if (!v || v < sv * 0.6) v = sv;
+      }
       if (!v) continue;
       this._gait[key] = v;
-      // Quaternius gaits are authored gentle (toy-slow). Raise playback rate
-      // toward the catalog's realistic target speed; root speed scales by the
-      // same factor, so hoof contact stays slide-free at any tempo.
+      // Authored gaits are often gentle/slow-motion. Raise playback rate
+      // toward the catalog target; root speed scales by the same factor,
+      // so hoof contact stays slide-free at any tempo.
       const target = (this.entry.gait || {})[key] ?? v;
-      this._gaitTs[key] = Math.min(2.2, Math.max(1, target / v));
+      this._gaitTs[key] = v8.morphGait ? clamp(target / v, 0.2, 8) : clamp(target / v, 1, key === 'walk' ? 4 : 6);
     }
     this._gaitRel = this._relFwd();
   }
@@ -461,13 +597,17 @@ export class AnimalAvatar {
     } else if (this.state === 'flee' && this.threat) {
       const dx = this.pos.x - this.threat.x, dz = this.pos.z - this.threat.z;
       const L = Math.hypot(dx, dz) || 1;
-      this._steer(dt, this.pos.x + dx / L * 4, this.pos.z + dz / L * 4, this._speedFor('run'));
+      let ftx = this.pos.x + dx / L * 4, ftz = this.pos.z + dz / L * 4;
+      const hcF = world && world.herdCenter ? world.herdCenter(this, 20) : null;
+      if (hcF) { ftx = ftx * 0.55 + hcF.x * 0.45; ftz = ftz * 0.55 + hcF.z * 0.45; }
+      this._steer(dt, ftx, ftz, this._speedFor('run'));
       clipWant = 'run';
       if (this.threatT <= 0) { this.state = 'idle'; this.stateT = 0; }
     } else if (this.state === 'charge') {
       const d = this._steer(dt, this.target.x, this.target.z, this._speedFor('run') * 1.05);
       clipWant = this.actions.run ? 'run' : 'attack';
       if (d < 0.9 || this.stateT > 2.2) {
+        if (d < 1.35) this.mind?.stimulus('fed', 1);
         this.state = 'attack'; this.stateT = 0;
         const a = this.actions.attack;
         if (a) this._playAction(a, 0.12, true);
@@ -493,7 +633,42 @@ export class AnimalAvatar {
     } else if (this.state === 'walk') {
       const d = this._steer(dt, this.target.x, this.target.z, this._speedFor('walk'));
       clipWant = 'walk';
-      if (d < 0.5 || this.stateT > 14) { this.state = 'idle'; this.stateT = 0; this._approach = false; }
+      if (d < 0.55 || d < 0.5 || this.stateT > 14) {
+        const tgt = this._socialTarget;
+        this._socialTarget = null; this._approach = false;
+        this.state = 'idle'; this.stateT = 0;
+        if (tgt && d < 1.7) {
+          const gp = tgt.pos || tgt.group?.position;
+          if (gp) this._facePos = { x: gp.x, z: gp.z };
+          this._greetAct(rand(1.5, 2.4));
+          if (typeof tgt.greetFrom === 'function') tgt.greetFrom(this);
+          this.mind?.stimulus('socialDone', 1);
+        }
+      }
+    } else if (this.state === 'play' && this._socialTarget) {
+      const pp = this._socialTarget.pos || this._socialTarget.group.position;
+      const pd = Math.hypot(pp.x - this.pos.x, pp.z - this.pos.z);
+      if (pd > 1.25) { this._steer(dt, pp.x, pp.z, this._speedFor('walk')); clipWant = 'walk'; }
+      else {
+        this.speedNow = 0; clipWant = 'idle';
+        this._facePos = { x: pp.x, z: pp.z };
+        this._greetAct(rand(1.2, 1.8));
+        if (typeof this._socialTarget.greetFrom === 'function') this._socialTarget.greetFrom(this);
+        this.mind?.stimulus('socialDone', 1);
+        this.state = 'idle'; this.stateT = 0; this._socialTarget = null;
+      }
+      if (this.state === 'play') {
+        if (this.hopT < 0 && Math.random() < dt * 0.8) this._playHop();
+        if (this.stateT > 7) { this.state = 'idle'; this.stateT = 0; this._socialTarget = null; }
+      }
+    } else if (this.state === 'act') {
+      this.speedNow = 0;
+      clipWant = null;
+      if (this.stateT > this._actDur) { this.state = 'idle'; this.stateT = 0; }
+    } else if (this.state === 'rest') {
+      this.speedNow = 0;
+      clipWant = this.actions.sleep ? 'sleep' : 'idle';
+      if (this.stateT > 4.5) { this.state = 'idle'; this.stateT = 0; this.thinkT = 0; }
     } else if (this.state === 'run') {
       const d = this._steer(dt, this.target.x, this.target.z, this._speedFor('run'));
       clipWant = 'run';
@@ -554,10 +729,19 @@ export class AnimalAvatar {
       if (w && (!anyActor || w.dist < anyActor.dist)) anyActor = w;
     }
     const hc = world.herdCenter ? world.herdCenter(this, 18) : null;
+    const isPred = this.entry.temperament === 'predator';
+    let friend = null;
+    for (const a of world.actors) {
+      if (a === self || a.kind !== 'animal' || !a.entry || a.entry.temperament === 'fish') continue;
+      if (isPred ? a.entry.temperament !== 'predator' : a.entry.temperament === 'predator') continue;
+      const w = wrap(a);
+      if (w && (!friend || w.dist < friend.dist)) friend = w;
+    }
+    if (human) human.dancing = human.actor.clipName === 'dance';
     return {
       pos: { x: pos.x, z: pos.z }, boundsR: world.boundsR || 12,
       isPond: (x, z) => world.isPond ? world.isPond(x, z) : false,
-      human, predator, prey, anyActor,
+      human, predator, prey, anyActor, friend,
       animal: (anyActor && anyActor.actor.kind === 'animal') ? anyActor : null,
       herd: hc ? { x: hc.x, z: hc.z, dist: Math.hypot(hc.x - pos.x, hc.z - pos.z) } : null,
       caps: { eat: !!this.actions.eat || !!this.actions.idleLow, jump: !!this.actions.jump }
@@ -579,14 +763,28 @@ export class AnimalAvatar {
         this.threatT = 2.5; break;
       case 'stalk': this.state = 'walk'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); break;
       case 'hunt': this.state = 'run'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); break;
-      case 'follow':
-        if (S.human) { this.follow = S.human.actor; this.followT = 6; }
+      case 'follow': {
+        const fa = intent.actor || (S.human && S.human.actor);
+        if (fa) { this.follow = fa; this.followT = 6; }
         this.state = 'follow'; this.stateT = 0; break;
-      case 'approach': this.state = 'walk'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); this._approach = true; break;
+      }
+      case 'approach': this.state = 'walk'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); this._approach = true; this._socialTarget = intent.actor || null; break;
+      case 'greet': case 'greetBack': {
+        const ga = intent.actor || intent.faceActor;
+        if (ga) { const gp = ga.pos || ga.group?.position; if (gp) this._facePos = { x: gp.x, z: gp.z }; }
+        this._greetAct(rand(1.4, 2.2));
+        if (intent.mode === 'greet' && ga && typeof ga.greetFrom === 'function') ga.greetFrom(this);
+        this.mind?.stimulus('socialDone', 1);
+        break;
+      }
+      case 'rest': this.state = 'rest'; this.stateT = 0; break;
       case 'inspect': this.state = 'idle'; this.stateT = 0; break;
       case 'graze': this.state = 'eat'; this.stateT = 0; break;
       case 'herd': case 'wander': this.state = 'walk'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); break;
-      case 'play': this._hop(); this.state = 'idle'; this.stateT = 0; break;
+      case 'play':
+        if (intent.actor) { this.state = 'play'; this.stateT = 0; this._socialTarget = intent.actor; }
+        else { this._playHop(); this.state = 'idle'; this.stateT = 0; }
+        break;
       default: this.state = 'idle'; this.stateT = 0;
     }
   }

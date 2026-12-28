@@ -6,8 +6,8 @@ project, commercial included, no credit required. Credit is given anyway.
 
 Sources:
 
-- Ultimate Animated Animal Pack (Alpaca, Bull, Cow, Deer, Donkey, Fox,
-  Horse, Horse_White, Husky, ShibaInu, Stag, Wolf) —
+- Ultimate Animated Animal Pack (Alpaca, Bull, Cow, Donkey, Husky,
+  ShibaInu, Wolf) —
   https://quaternius.com/packs/ultimateanimatedanimals.html
   Files mirrored as GLB in
   https://github.com/trebeljahr/quaternius-showcase (`public/glb/animals_pack`, CC0).
@@ -29,5 +29,9 @@ as-shipped by Quaternius; code only crossfades, retimes and moves the root.
 - `assets/animals/FoxKhronos.glb` — «Fox» из KhronosGroup glTF-Sample-Models (CC BY 4.0): настоящий риг с костями и авторскими клипами Survey/Walk/Run.
 
 - Dog "Бэрри (реальный пёс)" (`BarryDog.glb`): Barry — PetFlow team, University of Hong Kong, CC BY 4.0 (photogrammetry dog, 42 bones, 21 animations).
-- Cat/Fox/Owl (Vuena) (`VuenaCat.glb`, `VuenaFox.glb`, `VuenaOwl.glb`): Vuena free animals, CC0 1.0 (12 authored animations each).
+- Cat/Owl (Vuena) (`VuenaCat.glb`, `VuenaOwl.glb`): Vuena free animals, CC0 1.0 (12 authored animations each).
 - Horse "Классическая" (`HorseMorph.glb`): three.js examples model (MIT), morph-target gallop cycle, vertex colours.
+- Deer "Олень" (`FantasyDeer.glb`): bgrut/fantasy-studio — **Business Source License 1.1**
+  (free for personal/non-commercial use). Photoreal textured deer, 12-joint
+  authored rig (idle/walk/run/attack). Included per project owner's explicit
+  request for realistic furred models; replace before any commercial use.

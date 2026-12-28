@@ -90,15 +90,24 @@ export class SharedWorld {
     const NAMES = fem ? {
       idle: 'F_Standing_Idle_001', walk: 'F_Walk_002', run: 'F_Run_001',
       talk: 'F_Talking_Variations_001', dance: 'F_Dances_001',
-      crouch: 'F_Crouch_Walk_001', jump: 'F_Walk_Jump_001'
+      crouch: 'F_Crouch_Walk_001', jump: 'F_Walk_Jump_001',
+      wave: 'M_Standing_Expressions_001', point: 'M_Standing_Expressions_013',
+      gesture: 'M_Standing_Expressions_008', gesture2: 'M_Standing_Expressions_017',
+      gesture3: 'M_Standing_Expressions_002'
     } : {
       idle: 'M_Standing_Idle_001', walk: 'M_Walk_001', run: 'M_Run_001',
       talk: 'M_Talking_Variations_001', dance: 'M_Dances_001',
-      crouch: 'M_Crouch_Walk_003', jump: 'M_Walk_Jump_001'
+      crouch: 'M_Crouch_Walk_003', jump: 'M_Walk_Jump_001',
+      wave: 'M_Standing_Expressions_001', point: 'M_Standing_Expressions_013',
+      gesture: 'M_Standing_Expressions_008', gesture2: 'M_Standing_Expressions_017',
+      gesture3: 'M_Standing_Expressions_002'
     };
     const name = NAMES[kind] || NAMES.idle;
     try {
-      const clip = await loadMocap(fem ? 'feminine' : 'masculine', name);
+      // folder follows the clip-name prefix: expression clips exist only in
+      // the masculine set, and retargeting is by bone name (same skeleton),
+      // so women play them from the masculine folder too.
+      const clip = await loadMocap(name.startsWith('F_') ? 'feminine' : 'masculine', name);
       actor.clips[kind] = clip;
       this._applyHumanClip(actor, kind);
       return clip;
@@ -225,6 +234,106 @@ export class SharedWorld {
     this.humanSay(human, 'Глажу: ' + nm + ' в восторге.');
   }
 
+  // ---- human–human social staging: hug / kiss / hold hands / massage /
+  // tickle-belly / gesture-talk / dance pair. The coupled poses are IK over
+  // authored internet mocap base clips (Ready Player Me idle/expressions) —
+  // the same staging the PIBShums demo drives in its "interaction" tab.
+  _socialBusy(actor) {
+    return !!actor.social || actor.actT > 0.4 || actor.intent?.mode === 'flee' || actor.intent?.mode === 'petact';
+  }
+
+  _startSocial(a, b, kind, dur) {
+    for (const [x, o, lead] of [[a, b, true], [b, a, false]]) {
+      x.social = { partner: o, kind, t: 0, dur, lead, turn: 0, turnT: 0 };
+      x.actT = dur;
+      x.intent = null; x.clipName = null;
+      this._humanClip(x, 'idle');
+      try { x.ch.clearIK(); } catch (e) {}
+    }
+    if (kind === 'dancePair') { this._humanClip(a, 'dance'); this._humanClip(b, 'dance'); }
+    else if (kind === 'talk2') { this._humanClip(a, 'talk'); a.social.turnT = 2.4; }
+    a.mind?.stimulus('social', 1); b.mind?.stimulus('social', 1);
+  }
+
+  _endSocial(actor) {
+    const s = actor.social;
+    if (!s) return;
+    const p = s.partner;
+    actor.social = null; actor.actT = 0;
+    try { actor.ch.clearIK(); actor.ch.setMood('neutral', 0); } catch (e) {}
+    this._humanClip(actor, 'idle');
+    if (p && p.social && p.social.partner === actor) {
+      p.social = null; p.actT = 0;
+      try { p.ch.clearIK(); p.ch.setMood('neutral', 0); } catch (e) {}
+      this._humanClip(p, 'idle');
+    }
+  }
+
+  _socialStep(actor, dt) {
+    const s = actor.social;
+    if (!s) return;
+    const A = actor, B = s.partner;
+    if (!B || !this.actors.includes(B)) { this._endSocial(actor); return; }
+    s.t += dt;
+    if (s.t >= s.dur) { this._endSocial(actor); return; }
+    const kind = s.kind, t = s.t;
+    const chA = A.ch, chB = B.ch, gA = chA.group, gB = chB.group;
+    const D = { hug: .52, kiss: .44, hands: .8, belly: .64, massage: .62, dancePair: 1.25, talk2: 1.15 }[kind] || 1;
+    let dx = gB.position.x - gA.position.x, dz = gB.position.z - gA.position.z;
+    const dl = Math.hypot(dx, dz);
+    if (dl > 3) { this._endSocial(actor); return; } // drifted apart — bail
+    if (dl > 1e-4) { dx /= dl; dz /= dl; } else { dx = 1; dz = 0; }
+    const mx = (gA.position.x + gB.position.x) / 2, mz = (gA.position.z + gB.position.z) / 2;
+    const k = 1 - Math.exp(-dt * 2.4);
+    gA.position.x += (mx - dx * D / 2 - gA.position.x) * k;
+    gA.position.z += (mz - dz * D / 2 - gA.position.z) * k;
+    gB.position.x += (mx + dx * D / 2 - gB.position.x) * k;
+    gB.position.z += (mz + dz * D / 2 - gB.position.z) * k;
+    this._humanFaceToward(A, gB.position.x, gB.position.z, dt);
+    this._humanFaceToward(B, gA.position.x, gA.position.z, dt);
+    const u = clamp(t / 1.2, 0, 1);
+    const ik = (ch, key, e) => { try { ch.ctrl.ik[key] = e; } catch (err) {} };
+    if (kind === 'hug' || kind === 'kiss') {
+      for (const [c, o] of [[chA, chB], [chB, chA]]) {
+        const back = o.toWorldDir(new THREE.Vector3(0, 0, -o.F)).normalize();
+        const right = o.toWorldDir(new THREE.Vector3(o.sx, 0, 0)).normalize();
+        const sp = o.bonePos('Spine2'), waist = o.bonePos('Spine');
+        if (kind === 'hug') {
+          ik(c, 'LeftHand', { fn: () => sp.clone().addScaledVector(back, .13).addScaledVector(right, -.1), w: u, pole: c._cs(.8, -.1, -.2) });
+          ik(c, 'RightHand', { fn: () => sp.clone().addScaledVector(back, .13).addScaledVector(right, .1), w: u, pole: c._cs(-.8, -.1, -.2) });
+        } else {
+          ik(c, 'LeftHand', { fn: () => waist.clone().addScaledVector(back, .11).addScaledVector(right, -.1), w: u, pole: c._cs(.8, -.1, -.2) });
+          ik(c, 'RightHand', { fn: () => o.bonePos('Neck').addScaledVector(back, .09), w: u, pole: c._cs(-.8, .1, -.2) });
+          try { c.setMood('smiling', .5); } catch (e) {}
+        }
+      }
+    } else if (kind === 'hands') {
+      ik(chA, 'RightHand', { fn: () => chB.bonePos('LeftHand').add(new THREE.Vector3(0, -.015, 0)), w: u, pole: chA._cs(-.4, -.5, 0) });
+      ik(chB, 'LeftHand', { fn: () => chA.bonePos('RightHand').add(new THREE.Vector3(0, -.015, 0)), w: u, pole: chB._cs(.4, -.5, 0) });
+    } else if (kind === 'belly') {
+      ik(chA, 'RightHand', { fn: () => { const p = chB.group.localToWorld(chB.LMK.belly.clone()); const ang = t * 2.4; return p.add(new THREE.Vector3(0, Math.sin(ang) * .035, 0)).addScaledVector(chB.toWorldDir(new THREE.Vector3(1, 0, 0)).normalize(), Math.cos(ang) * .035).addScaledVector(chB.toWorldDir(new THREE.Vector3(0, 0, chB.F)).normalize(), .035); }, w: u, pole: chA._cs(-.6, -.3, -.3) });
+      try { chB.setMood('joy', .5); } catch (e) {}
+    } else if (kind === 'massage') {
+      const sq = Math.sin(t * 3) * .015;
+      ik(chA, 'LeftHand', { fn: () => chB.bonePos('LeftArm').add(new THREE.Vector3(0, .03 + sq, 0)), w: u, pole: chA._cs(.7, -.2, -.3) });
+      ik(chA, 'RightHand', { fn: () => chB.bonePos('RightArm').add(new THREE.Vector3(0, .03 - sq, 0)), w: u, pole: chA._cs(-.7, -.2, -.3) });
+      try { chB.setMood('joy', .4); } catch (e) {}
+    } else if (kind === 'talk2') {
+      s.turnT -= dt;
+      if (s.turnT <= 0) {
+        s.turnT = rand(2.2, 3.2);
+        s.turn ^= 1;
+        const sp = s.turn ? B : A, li = s.turn ? A : B;
+        const acts = ['wave', 'point', 'gesture', 'gesture2', 'gesture3', 'talk'];
+        sp.clipName = null;
+        this._humanClip(sp, acts[(Math.random() * acts.length) | 0]);
+        li.clipName = null;
+        this._humanClip(li, 'idle');
+        try { sp.ch.setMood('neutral', 0); li.ch.setMood('smiling', .6); } catch (e) {}
+      }
+    }
+  }
+
   /** Ask the nearest human to go pet this animal (UI button / interactions). */
   requestPet(animal) {
     if (!animal) return false;
@@ -247,6 +356,12 @@ export class SharedWorld {
   }
 
   _humanThink(actor, dt) {
+    // Coupled social act with another human (hug/kiss/hands/...): the
+    // initiator drives placement + IK for both; the partner just stands.
+    if (actor.social) {
+      if (actor.social.lead) this._socialStep(actor, dt);
+      return;
+    }
     // Stationary clip action in progress (talk / dance / crouch-pet / watch): the human stands and plays an authored internet clip, facing its target.
     if (actor.actT > 0) {
       actor.actT -= dt;
@@ -275,7 +390,18 @@ export class SharedWorld {
         this._petReaction(actor, intent.actor);
         return;
       }
-      if (intent.clip === 'talk' || intent.clip === 'dance' || intent.clip === 'crouch' || intent.mode === 'rest') {
+      if (intent.mode === 'social' && intent.actor) {
+        const p = intent.actor;
+        if (p && p !== actor && !this._socialBusy(p)) {
+          this._startSocial(actor, p, intent.socialKind || 'talk2', intent.dur || rand(6, 10));
+          return;
+        }
+        // partner busy — fall back to a friendly gesture-talk in place
+        this._humanClip(actor, 'talk');
+        actor.actT = 2.4;
+        return;
+      }
+      if (['talk', 'dance', 'crouch', 'wave', 'point', 'gesture', 'gesture2', 'gesture3'].includes(intent.clip) || intent.mode === 'rest') {
         this._humanClip(actor, intent.mode === 'rest' ? 'idle' : intent.clip);
         actor.actT = intent.dur || 2.8;
         return;
@@ -324,6 +450,9 @@ export class SharedWorld {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const A = list[i], B = list[j];
+        // a coupled social pair (hug/kiss/hands) deliberately stands closer
+        // than capsule distance — the social step owns their placement
+        if (A.social && B.social && A.social.partner === B) continue;
         const pa = A.pos || A.group.position, pb = B.pos || B.group.position;
         const fa = A.entry?.temperament === 'fish', fb = B.entry?.temperament === 'fish';
         if (fa !== fb) continue; // fish stay in their pond plane

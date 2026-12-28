@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { NpcMind } from '../npc-brain.js';
 
 const _loader = new GLTFLoader();
 const _cache = new Map();
@@ -64,6 +65,7 @@ function classifyClip(name) {
   if (/gallop(?!_jump)|(^|_)run/.test(s)) return 'run';
   if (/jump/.test(s)) return 'jump';
   if (/walk/.test(s)) return /slow/.test(s) ? 'walkSlow' : 'walk';
+  if (/survey/.test(s)) return 'idle'; // Khronos Fox: Survey is its idle
   if (/idle/.test(s)) return /headlow/.test(s) ? 'idleLow' : 'idle';
   return 'other';
 }
@@ -149,8 +151,9 @@ export class AnimalAvatar {
 
     // Forward axis from the bind pose: head bone vs body bone (world, detached).
     const findBone = names => { for (const n of names) { const o = model.getObjectByName(n); if (o) return o; } return null; };
-    const headO = findBone(['Head_end', 'Head']) || model.getObjectByName('head');
-    const bodyO = findBone(['Body', 'Torso', 'root', 'Root', 'Hips']);
+    const findBoneFuzzy = re => { let hit = null; model.traverse(o => { if (!hit && o.isBone && re.test(o.name)) hit = o; }); return hit; };
+    const headO = findBone(['Head_end', 'Head']) || model.getObjectByName('head') || findBoneFuzzy(/head/i) || findBoneFuzzy(/neck|muzzle|snout/i);
+    const bodyO = findBone(['Body', 'Torso', 'root', 'Root', 'Hips']) || findBoneFuzzy(/root|hips/i) || findBoneFuzzy(/body|torso|chest|spine/i);
     if (headO && bodyO) {
       const hp = headO.getWorldPosition(new THREE.Vector3());
       const bp = bodyO.getWorldPosition(new THREE.Vector3());
@@ -160,6 +163,8 @@ export class AnimalAvatar {
 
     this.applyParams();
     this._measureGaits();
+    this.mind = this.entry.temperament === 'fish' ? null : new NpcMind('animal', this.entry.temperament);
+    this._facePos = null;
     this.play('idle');
     return this;
   }
@@ -237,7 +242,8 @@ export class AnimalAvatar {
     this.manual = null;
     const t = this.entry.temperament;
     const threat = fromPos ? fromPos.clone() : this.pos.clone();
-    if (t === 'fish') { this._fishFast = 2.5; return; }
+    if (t === 'fish') { this._fishFast = 2.5; this.mind?.stimulus('poke', strength); return; }
+    this.mind?.stimulus('poke', strength);
     const roll = Math.random();
     if (t === 'predator' && roll < (this.entry.id === 'wolf' ? 0.35 : 0.55)) {
       this.state = 'charge'; this.stateT = 0; this.threat = threat; this.threatT = 3;
@@ -255,6 +261,15 @@ export class AnimalAvatar {
   }
 
   _hop() { if (this.hopT < 0) { this.hopT = 0; const a = this.actions.jump || this.actions.idle; if (a) this._playAction(a, 0.15, true); } }
+
+  /** A human petted this animal: bond grows, happy hop (or stick to the human). */
+  reactPet(humanActor) {
+    this.manual = null;
+    this.mind?.stimulus('pet', 1);
+    if (humanActor && (this.entry.temperament === 'pet' || this.entry.temperament === 'curious')) {
+      this.follow = humanActor; this.followT = 10; this.state = 'follow'; this.stateT = 0;
+    } else this._hop();
+  }
 
   /** Forward-axis scale relative to authored (for converting measured speeds). */
   _relFwd() {
@@ -513,57 +528,76 @@ export class AnimalAvatar {
     } else {
       this.pos.y = world ? world.groundHeight(this.pos.x, this.pos.z) : 0;
     }
+    if (this._facePos && this.speedNow < 0.05 && !this.manual) {
+      const wantF = Math.atan2(this._facePos.x - this.pos.x, this._facePos.z - this.pos.z);
+      this.heading += clamp(wrapPi(wantF - this.heading), -2.5 * dt, 2.5 * dt);
+    }
     this.group.rotation.set(0, this.heading + this.yawFix, 0);
     this.mixer.update(dt);
   }
 
+  _senses(world) {
+    const pos = this.pos, self = this;
+    const wrap = a => {
+      if (!a) return null;
+      const p = a.pos || a.group.position;
+      return { actor: a, x: p.x, z: p.z, dist: Math.hypot(p.x - pos.x, p.z - pos.z) };
+    };
+    const human = wrap(world.nearestActor(pos, 'human', 15));
+    const predator = wrap(world.nearestActor(pos, 'any', 16, a => a !== self && a.kind === 'animal' && a.entry?.temperament === 'predator'));
+    const prey = this.entry.temperament === 'predator'
+      ? wrap(world.nearestActor(pos, 'any', 16, a => a !== self && a.kind === 'animal' && a.entry?.temperament !== 'predator')) : null;
+    let anyActor = null;
+    for (const a of world.actors) {
+      if (a === self || a.kind === 'prop') continue;
+      const w = wrap(a);
+      if (w && (!anyActor || w.dist < anyActor.dist)) anyActor = w;
+    }
+    const hc = world.herdCenter ? world.herdCenter(this, 18) : null;
+    return {
+      pos: { x: pos.x, z: pos.z }, boundsR: world.boundsR || 12,
+      isPond: (x, z) => world.isPond ? world.isPond(x, z) : false,
+      human, predator, prey, anyActor,
+      animal: (anyActor && anyActor.actor.kind === 'animal') ? anyActor : null,
+      herd: hc ? { x: hc.x, z: hc.z, dist: Math.hypot(hc.x - pos.x, hc.z - pos.z) } : null,
+      caps: { eat: !!this.actions.eat || !!this.actions.idleLow, jump: !!this.actions.jump }
+    };
+  }
+
+  _applyIntent(intent, S) {
+    const fp = intent.faceActor ? (intent.faceActor.pos || intent.faceActor.group?.position) : null;
+    this._facePos = fp || null;
+    switch (intent.mode) {
+      case 'flee':
+        if (!this.threat) this.threat = new THREE.Vector3();
+        if (S.predator) this.threat.set(S.predator.x, 0, S.predator.z);
+        this.state = 'flee'; this.stateT = 0; this.threatT = Math.max(this.threatT, 2.5); break;
+      case 'charge':
+        this.state = 'charge'; this.stateT = 0;
+        if (intent.tx != null) this.target.set(intent.tx, 0, intent.tz);
+        if (intent.actor) { if (!this.threat) this.threat = new THREE.Vector3(); const p = intent.actor.pos || intent.actor.group.position; this.threat.copy(p); }
+        this.threatT = 2.5; break;
+      case 'stalk': this.state = 'walk'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); break;
+      case 'hunt': this.state = 'run'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); break;
+      case 'follow':
+        if (S.human) { this.follow = S.human.actor; this.followT = 6; }
+        this.state = 'follow'; this.stateT = 0; break;
+      case 'approach': this.state = 'walk'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); this._approach = true; break;
+      case 'inspect': this.state = 'idle'; this.stateT = 0; break;
+      case 'graze': this.state = 'eat'; this.stateT = 0; break;
+      case 'herd': case 'wander': this.state = 'walk'; this.stateT = 0; this.target.set(intent.tx, 0, intent.tz); break;
+      case 'play': this._hop(); this.state = 'idle'; this.stateT = 0; break;
+      default: this.state = 'idle'; this.stateT = 0;
+    }
+  }
+
   _brainTick(world) {
-    const t = this.entry.temperament;
-    const nearHuman = world ? world.nearestActor(this.pos, 'human', 12) : null;
-    const roll = Math.random();
-
-    if (this.threatT > 0) return; // fleeing/charging already decided by poke()
-
-    // pet / curious: stick to people
-    if ((t === 'pet' || t === 'curious') && nearHuman) {
-      if (!this.follow || this.state === 'idle') { this.follow = nearHuman; this.followT = Math.max(this.followT, 6); }
-      if (this.follow) { this.state = 'follow'; this.stateT = 0; return; }
-    }
-    // predator: stalk the nearest non-predator actor; attack if very close & provoked-ish
-    if (t === 'predator') {
-      const prey = world ? world.nearestActor(this.pos, 'any', 14, a => a !== this && a.entry?.temperament !== 'predator' && a.kind !== 'prop') : null;
-      if (prey && roll < 0.55) {
-        this.state = 'walk'; this.stateT = 0;
-        this.target.copy(prey.pos).add(this._tmpA.set(rand(-1, 1), 0, rand(-1, 1)));
-        return;
-      }
-      if (nearHuman && nearHuman.pos.distanceTo(this.pos) < 2.2 && roll < 0.3) {
-        this.state = 'charge'; this.stateT = 0; this.threat = nearHuman.pos.clone(); this.threatT = 2;
-        this.target.copy(nearHuman.pos);
-        return;
-      }
-      this.state = 'idle'; this.stateT = 0; return;
-    }
-    // prey & grazers: eat, wander near herd, flee from close predators/humans
-    const predatorNear = world ? world.nearestActor(this.pos, 'any', 4.5, a => a.entry?.temperament === 'predator') : null;
-    if (predatorNear && (t === 'prey' || t === 'docile')) {
-      this.state = 'flee'; this.stateT = 0; this.threat = predatorNear.pos.clone(); this.threatT = 2; return;
-    }
-    if (t === 'prey' || t === 'docile' || t === 'bold') {
-      if (roll < 0.45 && this.actions.eat) { this.state = 'eat'; this.stateT = 0; return; }
-      // herd cohesion: drift toward same-species neighbours
-      const herd = world ? world.herdCenter(this, 18) : null;
-      const B = (world && world.boundsR) || 12;
-      if (herd && roll < 0.75) { this.target.set(herd.x + rand(-2, 2), 0, herd.z + rand(-2, 2)); }
-      else { const a = rand(0, Math.PI * 2), r = rand(0, B * 0.8); this.target.set(Math.cos(a) * r, 0, Math.sin(a) * r); }
-      if (world && world.isPond && world.isPond(this.target.x, this.target.z)) this.target.multiplyScalar(0.5);
-      this.state = 'walk'; this.stateT = 0; return;
-    }
-    // fallback wander
-    const B = (world && world.boundsR) || 12;
-    const a = rand(0, Math.PI * 2), r = rand(0, B * 0.8);
-    this.target.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    this.state = roll < 0.7 ? 'walk' : 'idle'; this.stateT = 0;
+    // poke-triggered flee/charge plays out first; the mind resumes after
+    if (this.threatT > 0 && (this.state === 'flee' || this.state === 'charge')) return;
+    if (!world || !this.mind) return;
+    const S = this._senses(world);
+    const intent = this.mind.decide(0.8, S);
+    this._applyIntent(intent, S);
   }
 
   dispose() {

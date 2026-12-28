@@ -48,7 +48,7 @@ export const ANIMALS = [
   { id: 'wolf', name: 'Волк', section: 'wild', temperament: 'predator', height: 0.85, fit: 'height', radius: 0.44,
     gait: { walk: 1.5, run: 8.0 }, variants: [ { id: 'main', name: 'Волк', file: 'animals/Wolf.glb' } ] },
   { id: 'fox', name: 'Лиса', section: 'wild', temperament: 'curious', height: 0.62, fit: 'height', radius: 0.32,
-    gait: { walk: 1.3, run: 6.0 }, variants: [ { id: 'main', name: 'Лиса', file: 'animals/Fox.glb' } ] },
+    gait: { walk: 1.3, run: 6.0 }, variants: [ { id: 'main', name: 'Рыжая (Khronos)', file: 'animals/FoxKhronos.glb' }, { id: 'toon', name: 'Стилизованная', file: 'animals/Fox.glb' } ] },
 
   { id: 'clownfish', name: 'Рыба-клоун', section: 'water', temperament: 'fish', height: 0.1, length: 0.22, fit: 'length', radius: 0.16,
     gait: { walk: 0.7, run: 2.0 }, variants: [ { id: 'main', name: 'Клоун-рыба', file: 'fish/Clownfish.glb' } ] },

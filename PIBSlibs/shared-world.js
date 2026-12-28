@@ -9,6 +9,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { AnimalAvatar } from './PIBSanmls/animal-library.js';
 import { variantURL } from './PIBSanmls/catalog.js';
 import { loadMocap } from './PIBShums/human-library.js';
+import { NpcMind } from './npc-brain.js';
 
 const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -73,6 +74,7 @@ export class SharedWorld {
       fem: (ch.state && ch.state.gender) === 1 || sex === 'f',
       state: 'idle', stateT: rand(1, 3), target: new THREE.Vector3(p.x, 0, p.z),
       heading: ch.group.rotation.y, clipName: null, clips: {}, worn: [],
+      mind: new NpcMind('person', 'person'), petTarget: null, actT: 0, _facePos: null,
     };
     ch.group.userData.actor = actor;
     this.actors.push(actor);
@@ -84,10 +86,17 @@ export class SharedWorld {
     if (actor.clips[kind]) { this._applyHumanClip(actor, kind); return actor.clips[kind]; }
     if (actor.clipFailed && actor.clipFailed[kind]) return null;
     const fem = actor.fem;
-    // names mirror the hums demo wander (its own verified choices)
-    const name = kind === 'walk' ? (fem ? 'F_Walk_002' : 'M_Walk_001')
-      : kind === 'run' ? (fem ? 'F_Run_001' : 'M_Run_001')
-      : (fem ? 'F_Standing_Idle_001' : 'M_Standing_Idle_001');
+    // names mirror the hums demo (its verified choices) + expression/dance clips
+    const NAMES = fem ? {
+      idle: 'F_Standing_Idle_001', walk: 'F_Walk_002', run: 'F_Run_001',
+      talk: 'F_Talking_Variations_001', dance: 'F_Dances_001',
+      crouch: 'F_Crouch_Walk_001', jump: 'F_Walk_Jump_001'
+    } : {
+      idle: 'M_Standing_Idle_001', walk: 'M_Walk_001', run: 'M_Run_001',
+      talk: 'M_Talking_Variations_001', dance: 'M_Dances_001',
+      crouch: 'M_Crouch_Walk_003', jump: 'M_Walk_Jump_001'
+    };
+    const name = NAMES[kind] || NAMES.idle;
     try {
       const clip = await loadMocap(fem ? 'feminine' : 'masculine', name);
       actor.clips[kind] = clip;
@@ -148,48 +157,140 @@ export class SharedWorld {
     }
   }
 
-  _humanThink(actor, dt) {
-    // Mirrors the hums demo wander: group moves at the CLIP's own measured
-    // speed (clip.speed from mocap hips drift), facing via yawTo accounting
-    // the character's F flip, quaternion-slerp turns. While the needed clip
-    // is still loading the human stands still — never slides as a statue.
-    actor.stateT -= dt;
-    const ch = actor.ch, g = ch.group;
-    if (actor.state === 'walk' || actor.state === 'run') {
-      const need = actor.state;
-      const clip = actor.clips[need];
-      const dx = actor.target.x - g.position.x, dz = actor.target.z - g.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.35 || actor.stateT <= 0) {
-        actor.state = 'idle'; actor.stateT = rand(2, 6);
-        actor.clipName = null; this._humanClip(actor, 'idle');
-        return;
+  _personSenses(actor) {
+    const p = actor.group.position;
+    let predator = null, animal = null, otherHuman = null;
+    for (const a of this.actors) {
+      if (a === actor) continue;
+      const q = a.pos || a.group.position;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (a.kind === 'animal') {
+        if (a.entry?.temperament === 'predator' && (!predator || d < predator.dist))
+          predator = { actor: a, x: q.x, z: q.z, dist: d };
+        if (!animal || d < animal.dist)
+          animal = { actor: a, x: q.x, z: q.z, dist: d, height: a.entry?.height || 1 };
+      } else if (a.kind === 'human' && (!otherHuman || d < otherHuman.dist)) {
+        otherHuman = { actor: a, x: q.x, z: q.z, dist: d };
       }
-      if (!clip) {
-        this._humanClip(actor, need); // load; keep applying idle until ready
-        if (actor.clipName !== 'idle' && !actor.clipFailed?.[need]) { actor.clipName = null; this._humanClip(actor, 'idle'); }
-        return;
-      }
-      const speed = clip.speed || (need === 'run' ? 3.2 : 1.4);
-      const F = ch.F || 1;
-      _qTmp.setFromAxisAngle(_YUP, Math.atan2(dx * F, dz * F));
-      g.quaternion.slerp(_qTmp, 1 - Math.exp(-dt * 5));
-      const il = 1 / (dist || 1);
-      const stepLen = Math.min(dist, speed * dt);
-      g.position.x += dx * il * stepLen;
-      g.position.z += dz * il * stepLen;
-      if (actor.clipName !== need) { actor.clipName = null; this._humanClip(actor, need); }
-    } else if (actor.stateT <= 0) {
-      // idle done: pick a destination (run only for far targets), avoid pond
-      let tx = 0, tz = 0, tries = 0;
-      do { const a = rand(0, Math.PI * 2), r = rand(0.5, this.boundsR * 0.75); tx = Math.cos(a) * r; tz = Math.sin(a) * r; } while (this.isPond(tx, tz) && ++tries < 6);
-      const dist = Math.hypot(tx - g.position.x, tz - g.position.z);
-      actor.target.set(tx, 0, tz);
-      actor.state = dist > 5 ? 'run' : 'walk';
-      actor.stateT = actor.state === 'run' ? rand(4, 8) : rand(6, 14);
-      actor.clipName = null;
-      this._humanClip(actor, actor.clips[actor.state] ? actor.state : 'idle');
     }
+    let petTarget = null;
+    if (actor.petTarget) {
+      const q = actor.petTarget.pos || actor.petTarget.group.position;
+      petTarget = { actor: actor.petTarget, x: q.x, z: q.z, dist: Math.hypot(q.x - p.x, q.z - p.z) };
+    }
+    return {
+      pos: { x: p.x, z: p.z }, boundsR: this.boundsR,
+      isPond: (x, z) => this.isPond(x, z), predator, animal, otherHuman, petTarget
+    };
+  }
+
+  _humanFaceToward(actor, x, z, dt) {
+    const g = actor.ch.group, F = actor.ch.F || 1;
+    _qTmp.setFromAxisAngle(_YUP, Math.atan2((x - g.position.x) * F, (z - g.position.z) * F));
+    g.quaternion.slerp(_qTmp, 1 - Math.exp(-dt * 4));
+  }
+
+  _personPhrase(actor, S) {
+    if (S.predator && S.predator.dist < 7) return 'Осторожно, рядом хищник!';
+    const an = S.animal;
+    if (an) {
+      const a = an.actor, nm = a.entry?.name || 'Животное', t = a.entry?.temperament;
+      if (a.state === 'eat') return nm + ' сейчас пасётся.';
+      if (t === 'predator') return nm + ' выглядит серьёзно… держу дистанцию.';
+      if (t === 'pet') return 'Какой хороший ' + nm.toLowerCase() + '! Иди сюда.';
+      if (t === 'fish') return 'Рыбы в пруду спокойны.';
+      if (nm === 'Лошадь') return 'Красивая лошадь.';
+      if (nm === 'Волк') return 'Волк как волк. Хищник.';
+      return 'Интересное животное — ' + nm.toLowerCase() + '.';
+    }
+    if (S.otherHuman) return 'Хороший денёк для прогулки.';
+    return 'Красивый денёк для прогулки.';
+  }
+
+  _petReaction(human, animal) {
+    if (!animal) return;
+    if (typeof animal.reactPet === 'function') animal.reactPet(human);
+    else animal.mind?.stimulus('pet', 1);
+    human.mind?.stimulus('petSuccess', 1);
+    human.petTarget = null;
+    const nm = (animal.entry?.name || 'животное').toLowerCase();
+    this.humanSay(human, 'Глажу: ' + nm + ' в восторге.');
+  }
+
+  /** Ask the nearest human to go pet this animal (UI button / interactions). */
+  requestPet(animal) {
+    if (!animal) return false;
+    let best = null, bd = 1e9;
+    const q = animal.pos || animal.group.position;
+    for (const a of this.actors) {
+      if (a.kind !== 'human') continue;
+      const p = a.group.position, d = Math.hypot(p.x - q.x, p.z - q.z);
+      if (d < bd) { bd = d; best = a; }
+    }
+    if (!best) {
+      if (typeof animal.reactPet === 'function') animal.reactPet(null);
+      else animal.mind?.stimulus('pet', 1);
+      return false;
+    }
+    best.petTarget = animal;
+    best.actT = 0; best.clipName = null;
+    best.mind?.stimulus('petRequest', 1, animal);
+    return true;
+  }
+
+  _humanThink(actor, dt) {
+    // Stationary clip action in progress (talk / dance / crouch-pet / watch):
+    // the human stands and plays an authored internet clip, facing its target.
+    if (actor.actT > 0) {
+      actor.actT -= dt;
+      if (actor._facePos) this._humanFaceToward(actor, actor._facePos.x, actor._facePos.z, dt);
+      if (actor.actT <= 0) { actor.clipName = null; this._humanClip(actor, 'idle'); }
+      return;
+    }
+    const ch = actor.ch, g = ch.group;
+    const S = this._personSenses(actor);
+    const intent = actor.mind ? actor.mind.decide(dt, S) : { mode: 'idle', clip: 'idle' };
+    actor.intent = intent;
+    const faceP = intent.faceActor ? (intent.faceActor.pos || intent.faceActor.group?.position) : null;
+    actor._facePos = faceP || null;
+    if (intent.say) this.humanSay(actor, intent.say === '@chat' ? this._personPhrase(actor, S) : intent.say === '@flee' ? 'Осторожно, хищник!' : intent.say);
+    if (intent.mode === 'petact' && intent.actor) {
+      this._humanClip(actor, 'crouch');
+      actor.actT = intent.dur || 2.6;
+      this._petReaction(actor, intent.actor);
+      return;
+    }
+    if (intent.clip === 'talk' || intent.clip === 'dance' || intent.clip === 'crouch') {
+      this._humanClip(actor, intent.clip);
+      actor.actT = intent.dur || 2.8;
+      return;
+    }
+    const need = intent.clip === 'run' ? 'run' : intent.clip === 'walk' ? 'walk' : intent.mode === 'flee' ? 'run' : null;
+    if (!need) { this._humanClip(actor, 'idle'); return; }
+    const clip = actor.clips[need];
+    actor.target.set(intent.tx ?? g.position.x, 0, intent.tz ?? g.position.z);
+    const dx = actor.target.x - g.position.x, dz = actor.target.z - g.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.45) {
+      if (actor.clipName) actor.clipName = null;
+      this._humanClip(actor, 'idle');
+      return;
+    }
+    if (!clip) {
+      this._humanClip(actor, need); // load; keep applying idle until ready
+      if (actor.clipName !== 'idle' && !actor.clipFailed?.[need]) { actor.clipName = null; this._humanClip(actor, 'idle'); }
+      return;
+    }
+    const speed = clip.speed || (need === 'run' ? 3.2 : 1.4);
+    const F = ch.F || 1;
+    _qTmp.setFromAxisAngle(_YUP, Math.atan2(dx * F, dz * F));
+    g.quaternion.slerp(_qTmp, 1 - Math.exp(-dt * 5));
+    const il = 1 / (dist || 1);
+    const stepLen = Math.min(dist, speed * dt);
+    g.position.x += dx * il * stepLen;
+    g.position.z += dz * il * stepLen;
+    actor.heading = Math.atan2(dx, dz);
+    if (actor.clipName !== need) { actor.clipName = null; this._humanClip(actor, need); }
   }
 
   step(dt) {

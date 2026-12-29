@@ -28,30 +28,46 @@ export const ANIMALS = [
     gait: { walk: 0.38, run: 0.95 }, variants: [
       { id: 'vuena', name: 'Рыжая (Vuena)', file: 'animals/VuenaCat.glb' } ] },
   { id: 'horse', name: 'Лошадь', section: 'domestic', temperament: 'docile', height: 1.95, fit: 'height', radius: 0.58,
-    gait: { walk: 1.7, run: 7.5 }, variants: [
+    gait: { walk: 1.7, run: 11 }, variants: [
+      { id: 'vinish', name: 'Гнедая (vinish)', file: 'animals/VinishHorse.glb', clipMap: { graze: 'eat', rear: 'jump' } },
       { id: 'morph', name: 'Классическая (three.js, галоп)', file: 'animals/HorseMorph.glb', clipMap: { horse_A_: 'run' }, morphGait: true, stride: 4.5, idlePhase: 0.6 } ] },
   { id: 'donkey', name: 'Осёл', section: 'farm', temperament: 'docile', height: 1.3, fit: 'height', radius: 0.44,
     gait: { walk: 1.4, run: 5.0 }, variants: [ { id: 'main', name: 'Осёл', file: 'animals/Donkey.glb' } ] },
   { id: 'cow', name: 'Корова', section: 'farm', temperament: 'docile', height: 1.55, fit: 'height', radius: 0.62,
-    gait: { walk: 1.2, run: 4.0 }, variants: [ { id: 'main', name: 'Корова', file: 'animals/Cow.glb' } ] },
+    gait: { walk: 1.3, run: 4.2 }, variants: [
+      { id: 'vinish', name: 'Молочная (vinish)', file: 'animals/VinishCow.glb', clipMap: { graze: 'eat', trot: 'run' } },
+      { id: 'main', name: 'Корова', file: 'animals/Cow.glb' } ] },
   { id: 'bull', name: 'Бык', section: 'farm', temperament: 'bold', height: 1.65, fit: 'height', radius: 0.64,
     gait: { walk: 1.3, run: 6.0 }, variants: [ { id: 'main', name: 'Бык', file: 'animals/Bull.glb' } ] },
   { id: 'pig', name: 'Свинья', section: 'farm', temperament: 'curious', height: 0.95, fit: 'height', radius: 0.46,
     gait: { walk: 1.0, run: 3.5 }, variants: [
       { id: 'main', name: 'Обычная', file: 'farm/Pig.gltf' },
       { id: 'boar', name: 'Дикий кабан', file: 'farm/Pig.gltf', tint: 0x8a7a68, lengthMul: 1.15 } ] },
-  { id: 'sheep', name: 'Овца', section: 'farm', temperament: 'prey', height: 0.95, fit: 'height', radius: 0.42,
-    gait: { walk: 1.0, run: 3.5 }, variants: [ { id: 'main', name: 'Овца', file: 'farm/Sheep.gltf' } ] },
+  { id: 'sheep', name: 'Овца', section: 'farm', temperament: 'prey', height: 0.9, fit: 'height', radius: 0.42,
+    gait: { walk: 1.0, run: 4.0 }, variants: [
+      { id: 'vinish', name: 'Шерстяная (vinish)', file: 'animals/VinishSheep.glb', clipMap: { graze: 'eat', trot: 'run' } },
+      { id: 'main', name: 'Овца', file: 'farm/Sheep.gltf' } ] },
   { id: 'alpaca', name: 'Альпака', section: 'farm', temperament: 'docile', height: 1.75, fit: 'height', radius: 0.46,
     gait: { walk: 1.4, run: 6.0 }, variants: [ { id: 'main', name: 'Альпака', file: 'animals/Alpaca.glb' } ] },
   { id: 'deer', name: 'Олень', section: 'wild', temperament: 'prey', height: 1.5, fit: 'height', radius: 0.52,
     gait: { walk: 1.56, run: 5.65 }, variants: [
-      { id: 'fantasy', name: 'Олень', file: 'animals/FantasyDeer.glb', fur: true, furLen: 0.018 } ] },
+      { id: 'fantasy', name: 'Олень', file: 'animals/FantasyDeer.glb', fur: true, furLen: 0.018 },
+      { id: 'roe', name: 'Косуля (vinish)', file: 'animals/VinishRoeDeer.glb', height: 1.05, clipMap: { graze: 'eat', trot: 'run' } },
+      { id: 'reindeer', name: 'Северный олень (vinish)', file: 'animals/VinishReindeer.glb', height: 1.35, clipMap: { graze: 'eat', trot: 'run' } } ] },
   { id: 'wolf', name: 'Волк', section: 'wild', temperament: 'predator', height: 0.85, fit: 'height', radius: 0.44,
-    gait: { walk: 1.5, run: 8.0 }, variants: [ { id: 'main', name: 'Волк', file: 'animals/Wolf.glb' } ] },
+    gait: { walk: 1.3, run: 8.5 }, variants: [
+      { id: 'vinish', name: 'Серый волк (vinish)', file: 'animals/VinishWolf.glb', clipMap: { bark: 'attack' } },
+      { id: 'main', name: 'Волк', file: 'animals/Wolf.glb' } ] },
   { id: 'fox', name: 'Лиса', section: 'wild', temperament: 'curious', height: 0.62, fit: 'height', radius: 0.32,
-    gait: { walk: 0.56, run: 1.15 }, variants: [
+    gait: { walk: 0.9, run: 3.2 }, variants: [
+      { id: 'vinish', name: 'Рыжая (vinish)', file: 'animals/VinishFox.glb', clipMap: { graze: 'eat', trot: 'run' } },
       { id: 'main', name: 'Рыжая (Khronos)', file: 'animals/FoxKhronos.glb' } ] },
+  { id: 'moose', name: 'Лось', section: 'wild', temperament: 'prey', height: 1.9, fit: 'height', radius: 0.72,
+    gait: { walk: 1.6, run: 7.0 }, variants: [
+      { id: 'vinish', name: 'Лось (vinish)', file: 'animals/VinishMoose.glb', clipMap: { graze: 'eat', trot: 'run' } } ] },
+  { id: 'bear', name: 'Медведь', section: 'wild', temperament: 'predator', height: 1.15, fit: 'height', radius: 0.55,
+    gait: { walk: 1.2, run: 5.5 }, variants: [
+      { id: 'vinish', name: 'Гризли (vinish)', file: 'animals/VinishBear.glb', clipMap: { roar: 'attack' } } ] },
   { id: 'owl', name: 'Сова', section: 'wild', temperament: 'curious', height: 0.45, fit: 'height', radius: 0.26,
     gait: { walk: 0.32, run: 0.85 }, variants: [
       { id: 'vuena', name: 'Сова (Vuena)', file: 'animals/VuenaOwl.glb', clipMap: { fly: 'run' }, stride: 0.55 } ] },

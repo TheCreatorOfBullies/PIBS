@@ -21,7 +21,7 @@ export const SECTIONS = [
 export const ANIMALS = [
   { id: 'dog', name: 'Собака', section: 'domestic', temperament: 'pet', height: 0.66, fit: 'height', radius: 0.34,
     gait: { walk: 1.4, run: 6.5 }, variants: [
-      { id: 'barry', name: 'Бэрри (реальный пёс)', file: 'animals/BarryDog.glb', height: 0.62 },
+      { id: 'barry', name: 'Бэрри (реальный пёс)', file: 'animals/BarryDog.glb', height: 0.62, fur: true, furLen: 0.016, clipMap: { look_left: 'look', look_right: 'look' } },
       { id: 'husky', name: 'Хаски', file: 'animals/Husky.glb', height: 0.78 },
       { id: 'shiba', name: 'Сиба-ину', file: 'animals/ShibaInu.glb', height: 0.52 } ] },
   { id: 'cat', name: 'Кошка', section: 'domestic', temperament: 'curious', height: 0.5, fit: 'height', radius: 0.28,
@@ -46,7 +46,7 @@ export const ANIMALS = [
     gait: { walk: 1.4, run: 6.0 }, variants: [ { id: 'main', name: 'Альпака', file: 'animals/Alpaca.glb' } ] },
   { id: 'deer', name: 'Олень', section: 'wild', temperament: 'prey', height: 1.5, fit: 'height', radius: 0.52,
     gait: { walk: 1.56, run: 5.65 }, variants: [
-      { id: 'fantasy', name: 'Олень', file: 'animals/FantasyDeer.glb' } ] },
+      { id: 'fantasy', name: 'Олень', file: 'animals/FantasyDeer.glb', fur: true, furLen: 0.018 } ] },
   { id: 'wolf', name: 'Волк', section: 'wild', temperament: 'predator', height: 0.85, fit: 'height', radius: 0.44,
     gait: { walk: 1.5, run: 8.0 }, variants: [ { id: 'main', name: 'Волк', file: 'animals/Wolf.glb' } ] },
   { id: 'fox', name: 'Лиса', section: 'wild', temperament: 'curious', height: 0.62, fit: 'height', radius: 0.32,

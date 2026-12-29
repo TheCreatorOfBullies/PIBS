@@ -174,8 +174,69 @@ export class AnimalAvatar {
     this._measureGaits();
     this.mind = this.entry.temperament === 'fish' ? null : new NpcMind('animal', this.entry.temperament);
     this._facePos = null;
+    if (this.variant && this.variant.fur) this._addFurShells();
     this.play('idle');
     return this;
+  }
+
+  /** Fur shells: two extra skinned layers (same skeleton, same geometry)
+   *  pushed out along normals with strand-hash discard and speed sway.
+   *  Scanned/textured coats (Barry, FantasyDeer, Khronos fox) read as real
+   *  moving fur instead of a frozen texture. Opt-in per variant (`fur`). */
+  _addFurShells() {
+    const timeU = { value: 0 }, swayU = { value: 0 };
+    this._furTimeU = timeU; this._furSwayU = swayU;
+    const self = this;
+    const targets = [];
+    this.model.traverse(o => { if (o.isSkinnedMesh && o.skeleton && o.parent) targets.push(o); });
+    const mkMat = (src, layerLen, keep, cell) => {
+      const useVC = !!(src && src.vertexColors);
+      const m = new THREE.MeshStandardMaterial({
+        map: src && src.map ? src.map : null,
+        vertexColors: useVC,
+        // colour source must match the base material's: vertex colours carry
+        // the pattern on some rigs (Khronos fox), a colour map on others
+        // (src.color may be a dark multiplier — shells would go near-black)
+        color: useVC ? new THREE.Color(0xe6e6e6) : (src && src.map ? new THREE.Color(0xdbdbdb) : (src && src.color ? src.color.clone().multiplyScalar(0.85) : new THREE.Color(0x9a8a76))),
+        roughness: 1, metalness: 0, alphaTest: keep
+      });
+      m.userData._origColor = m.color.clone();
+      m.userData._fur = true;
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uFurTime = timeU; sh.uniforms.uFurSway = swayU; sh.uniforms.uFurLen = { value: layerLen };
+        sh.vertexShader = 'uniform float uFurTime;\nuniform float uFurSway;\nuniform float uFurLen;\nvarying vec3 vFurPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          vFurPos = position;
+          transformed += objectNormal * uFurLen;
+          float fw = sin(uFurTime * 2.6 + position.x * 21.0 + position.y * 17.0 + position.z * 13.0);
+          float fs = uFurLen * (0.10 + uFurSway * 0.5);
+          transformed += vec3(fw * fs * 0.7, fw * fs * 0.35, fw * fs * 0.7);`);
+        sh.fragmentShader = 'varying vec3 vFurPos;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          { vec3 fc = floor(vFurPos * ${cell.toFixed(1)});
+            float fh = fract(sin(dot(fc, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            if (fh > ${keep.toFixed(3)}) discard; }`);
+      };
+      m.customProgramCacheKey = () => 'furShell' + keep.toFixed(2);
+      (self._mats = self._mats || []).push(m);
+      return m;
+    };
+    for (const o of targets) {
+      const geo = o.geometry;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const sz = new THREE.Vector3(); geo.boundingBox.getSize(sz);
+      const maxDim = Math.max(sz.x, sz.y, sz.z);
+      const len = maxDim * (this.variant.furLen || 0.022);
+      if (!(len > 1e-6)) continue;
+      const cell = 300 / Math.max(maxDim, 1e-6); // ~constant strand size across rigs
+      for (const [llen, keep] of [[len, 0.45], [len * 0.55, 0.65]]) {
+        const mats = Array.isArray(o.material) ? o.material.map(s2 => mkMat(s2, llen, keep, cell)) : mkMat(o.material, llen, keep, cell);
+        const sm = new THREE.SkinnedMesh(geo, mats);
+        sm.bind(o.skeleton, o.bindMatrix);
+        sm.position.copy(o.position); sm.quaternion.copy(o.quaternion); sm.scale.copy(o.scale);
+        sm.castShadow = false; sm.receiveShadow = false; sm.frustumCulled = false;
+        sm.name = o.name + '_fur';
+        o.parent.add(sm);
+      }
+    }
   }
 
   applyParams() {
@@ -556,6 +617,10 @@ export class AnimalAvatar {
 
   update(dt, world) {
     if (!this.mixer) return;
+    if (this._furTimeU) {
+      this._furTimeU.value += dt;
+      this._furSwayU.value = Math.min(1, (this.vel ? this.vel.length() : 0) / 2.5);
+    }
     this.stateT += dt;
     this.thinkT -= dt;
     if (this.threatT > 0) this.threatT -= dt;

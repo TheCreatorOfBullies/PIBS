@@ -232,6 +232,14 @@ export class NpcMind {
     // --- bonded follow: come to the human when left behind, free when near ---
     if (S.human && S.human.dist > 2.2 && (T === 'pet' || (T === 'curious' && m.bond > 0.3) || (T === 'docile' && m.bond > 0.55)))
       return this._setMode('follow', this._intent('follow', { actor: S.human.actor, faceActor: S.human.actor }));
+    // --- a pet living with its human: greet them, sit, offer a paw,
+    // and lie down to rest when tired (not stand like a statue) ---
+    if (T === 'pet' && S.human && S.human.dist < 3.6 && m.energy > 0.12) {
+      if (m.energy < 0.55 && Math.random() < 0.45)
+        return this._setMode('rest', this._intent('rest'));
+      if (m.energy > 0.3 && Math.random() < 0.5)
+        return this._setMode('greetBack', this._intent('greetBack', { actor: S.human.actor, faceActor: S.human.actor }));
+    }
     // --- curious creatures investigate the nearest actor ---
     const near = S.anyActor || S.human;
     if (T === 'curious' && near && near.dist < 10 && near.dist >= 2.6 && m.hunger < 0.7) {

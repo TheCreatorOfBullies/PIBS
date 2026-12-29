@@ -52,6 +52,9 @@ export class NpcMind {
   stimulus(kind, amount = 1, data = null) {
     if (kind === 'petRequest') { this.petTarget = data; this.stimuli.petRequest = amount; return; }
     this.stimuli[kind] = (this.stimuli[kind] || 0) + amount;
+    // a coupled social act (hug/kiss/hands/...) just happened with us:
+    // don't chain another one immediately — wander off and mingle first
+    if (kind === 'social') this._socialCd = Math.max(this._socialCd || 0, rand(9, 17));
   }
 
   _intent(mode, extra = {}) {
@@ -169,6 +172,7 @@ export class NpcMind {
   decide(dt, S) {
     this._tickMeters(dt);
     this._senseUpdate(dt, S);
+    if (this._socialCd > 0) this._socialCd = Math.max(0, this._socialCd - dt);
     return this.kind === 'person' ? this._decidePerson(S) : this._decideAnimal(S);
   }
 
@@ -281,6 +285,35 @@ export class NpcMind {
       this.petTarget = null;
       return this._setMode('petact', this._intent('petact', { actor: pt.actor, faceActor: pt.actor, clip: 'crouch', dur: 2.8 }));
     }
+    // --- close-range social life with another person: gesture-talk,
+    // hold hands, hug, kiss, massage, tickle, dance together (IK-coupled
+    // authored mocap staging in the world). Gated by a cooldown since the
+    // last coupled act, not by dice — people reliably mingle, then rest. ---
+    const oh0 = S.otherHuman;
+    if (oh0 && oh0.dist < 2.4 && m.social > 0.22 && m.energy > 0.15 && !(this._socialCd > 0)) {
+      const o = oh0.actor;
+      const free = o && !o.social && !(o.actT > 0.4) && o.intent?.mode !== 'flee' && o.intent?.mode !== 'petact';
+      if (free) {
+        const pool = [['talk2', 3], ['hands', 2], ['hug', 2], ['kiss', 1], ['massage', 1], ['belly', 1], ['dancePair', 1]];
+        let tot = 0; for (const p of pool) tot += p[1];
+        let r = Math.random() * tot, kind = 'talk2';
+        for (const p of pool) { r -= p[1]; if (r <= 0) { kind = p[0]; break; } }
+        const lines = { talk2: null, hands: 'Пойдём, погуляем?', hug: 'Обнимемся!', kiss: 'Привет! Давно не виделись.', massage: 'Давай сделаю массаж.', belly: 'Пощекочу!', dancePair: 'Танцуем!' };
+        const say = this.sayT <= 0 ? lines[kind] : null;
+        if (say) this.sayT = rand(9, 15);
+        const dur = kind === 'talk2' ? rand(8, 12) : rand(6, 10);
+        return this._setMode('social', this._intent('social', { actor: o, faceActor: o, socialKind: kind, dur, say }));
+      }
+    }
+    // --- seek company: a sociable person walks over to a nearby person
+    // instead of waiting for the utility lottery to pick 'greetHuman' ---
+    if (oh0 && oh0.dist >= 2.0 && oh0.dist < 9 && m.social > 0.38 && m.energy > 0.2 && !(this._socialCd > 0)) {
+      const o = oh0.actor;
+      if (o && !o.social) {
+        const p = this._approachPoint(S, oh0, 1.45);
+        return this._setMode('greetHuman', this._intent('greetHuman', { actor: o, faceActor: o, tx: p.tx, tz: p.tz, clip: oh0.dist > 6.5 ? 'run' : 'walk' }));
+      }
+    }
     const cands = [];
     const animal = S.animal;
     const friendly = animal && animal.actor?.entry?.temperament !== 'predator';
@@ -296,11 +329,12 @@ export class NpcMind {
       if (animal.dist < 13) cands.push(['approachPet', (0.3 + 0.45 * m.curiosity) * clamp((13 - animal.dist) / 13, 0.25, 1)]);
     }
     if (S.otherHuman) {
-      if (S.otherHuman.dist < 2.4) cands.push(['chat', 0.38 + 0.5 * m.social]);
+      if (S.otherHuman.dist < 2.4) { cands.push(['chat', 0.38 + 0.5 * m.social]); cands.push(['social', 0.3 + 0.4 * m.social]); }
       else if (S.otherHuman.dist < 9) cands.push(['greetHuman', 0.2 + 0.4 * m.social]);
     }
     if (this._celebrate > 0) cands.push(['dance', 0.8]);
     else if (m.happy > 0.62 && m.energy > 0.4) cands.push(['dance', (m.happy - 0.5) * 1.6]);
+    if (m.happy > 0.48 && m.energy > 0.35) cands.push(['gesture', 0.3]);
     cands.push(['stroll', 0.24 + 0.38 * m.curiosity]);
     if (m.energy < 0.3) cands.push(['rest', 0.5]);
     const pick = this._pick(cands);
@@ -324,20 +358,45 @@ export class NpcMind {
     }
     if (mode === 'greetHuman' && S.otherHuman) {
       if (S.otherHuman.dist < 2.6) {
+        // arrive, then wave hello (authored expression clip) or start chatting
+        if (Math.random() < 0.55) {
+          const say = this.sayT <= 0 ? 'Привет!' : null; if (say) this.sayT = rand(7, 12);
+          return this._setMode('wave', this._intent('wave', { actor: S.otherHuman.actor, faceActor: S.otherHuman.actor, clip: 'wave', dur: 2.4, say }));
+        }
         const say = this.sayT <= 0 ? '@chat' : null; if (say) this.sayT = rand(7, 12);
         return this._setMode('chat', this._intent('chat', { actor: S.otherHuman.actor, faceActor: S.otherHuman.actor, clip: 'talk', dur: 2.8, say }));
       }
       const p = this._approachPoint(S, S.otherHuman, 1.6);
       return this._setMode('greetHuman', this._intent('greetHuman', { actor: S.otherHuman.actor, faceActor: S.otherHuman.actor, tx: p.tx, tz: p.tz, clip: S.otherHuman.dist > 6.5 ? 'run' : 'walk' }));
     }
+    if (mode === 'social' && S.otherHuman) {
+      const o = S.otherHuman.actor;
+      const free = o && !o.social && !(o.actT > 0.4);
+      if (free) {
+        const kinds = ['talk2', 'hands', 'hug', 'kiss', 'massage', 'belly'];
+        const kind = kinds[(Math.random() * kinds.length) | 0];
+        return this._setMode('social', this._intent('social', { actor: o, faceActor: o, socialKind: kind, dur: rand(6, 10) }));
+      }
+      const say = this.sayT <= 0 ? '@chat' : null; if (say) this.sayT = rand(7, 12);
+      return this._setMode('chat', this._intent('chat', { actor: o, faceActor: o, clip: 'talk', dur: 2.8, say }));
+    }
+    if (mode === 'gesture') {
+      const gs = ['gesture', 'point', 'gesture2', 'gesture3'];
+      return this._setMode('gesture', this._intent('gesture', { clip: gs[(Math.random() * gs.length) | 0], dur: 3.4 }));
+    }
     if (mode === 'approachPet' && animal) {
       const inner = 0.8 + (animal.radius || 0.4);
       const p = this._approachPoint(S, animal, inner);
       return this._setMode('approachPet', this._intent('approachPet', { actor: animal.actor, faceActor: animal.actor, tx: p.tx, tz: p.tz, clip: animal.dist > 6 ? 'run' : 'walk' }));
     }
-    // stroll (biased toward animals)
+    // stroll (biased toward animals, then toward other people)
     let tx, tz;
-    if (animal && Math.random() < 0.6) {
+    if (!animal && S.otherHuman && Math.random() < 0.5) {
+      const a = rand(0, Math.PI * 2), r = rand(2.2, 4.2);
+      tx = clamp(S.otherHuman.x + Math.cos(a) * r, -(S.boundsR || 12) * 0.85, (S.boundsR || 12) * 0.85);
+      tz = clamp(S.otherHuman.z + Math.sin(a) * r, -(S.boundsR || 12) * 0.85, (S.boundsR || 12) * 0.85);
+      if (S.isPond && S.isPond(tx, tz)) { const w = this._wanderPoint(S); tx = w.tx; tz = w.tz; }
+    } else if (animal && Math.random() < 0.6) {
       const a = rand(0, Math.PI * 2), r = rand(2.2, 4.2);
       tx = clamp(animal.x + Math.cos(a) * r, -(S.boundsR || 12) * 0.85, (S.boundsR || 12) * 0.85);
       tz = clamp(animal.z + Math.sin(a) * r, -(S.boundsR || 12) * 0.85, (S.boundsR || 12) * 0.85);

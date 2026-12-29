@@ -29,8 +29,6 @@ export const ANIMALS = [
       { id: 'vuena', name: 'Рыжая (Vuena)', file: 'animals/VuenaCat.glb' } ] },
   { id: 'horse', name: 'Лошадь', section: 'domestic', temperament: 'docile', height: 1.95, fit: 'height', radius: 0.58,
     gait: { walk: 1.7, run: 7.5 }, variants: [
-      { id: 'bay', name: 'Гнедая', file: 'animals/Horse.glb' },
-      { id: 'white', name: 'Белая', file: 'animals/Horse_White.glb' },
       { id: 'morph', name: 'Классическая (three.js, галоп)', file: 'animals/HorseMorph.glb', clipMap: { horse_A_: 'run' }, morphGait: true, stride: 4.5, idlePhase: 0.6 } ] },
   { id: 'donkey', name: 'Осёл', section: 'farm', temperament: 'docile', height: 1.3, fit: 'height', radius: 0.44,
     gait: { walk: 1.4, run: 5.0 }, variants: [ { id: 'main', name: 'Осёл', file: 'animals/Donkey.glb' } ] },
@@ -47,16 +45,13 @@ export const ANIMALS = [
   { id: 'alpaca', name: 'Альпака', section: 'farm', temperament: 'docile', height: 1.75, fit: 'height', radius: 0.46,
     gait: { walk: 1.4, run: 6.0 }, variants: [ { id: 'main', name: 'Альпака', file: 'animals/Alpaca.glb' } ] },
   { id: 'deer', name: 'Олень', section: 'wild', temperament: 'prey', height: 1.5, fit: 'height', radius: 0.52,
-    gait: { walk: 1.6, run: 9.0 }, variants: [
-      { id: 'doe', name: 'Олениха', file: 'animals/Deer.glb', height: 1.72 },
-      { id: 'stag', name: 'Олень-самец', file: 'animals/Stag.glb', height: 2.12 } ] },
+    gait: { walk: 1.56, run: 5.65 }, variants: [
+      { id: 'fantasy', name: 'Олень', file: 'animals/FantasyDeer.glb' } ] },
   { id: 'wolf', name: 'Волк', section: 'wild', temperament: 'predator', height: 0.85, fit: 'height', radius: 0.44,
     gait: { walk: 1.5, run: 8.0 }, variants: [ { id: 'main', name: 'Волк', file: 'animals/Wolf.glb' } ] },
   { id: 'fox', name: 'Лиса', section: 'wild', temperament: 'curious', height: 0.62, fit: 'height', radius: 0.32,
-    gait: { walk: 0.5, run: 1.2 }, variants: [
-      { id: 'vuena', name: 'Рыжая (Vuena)', file: 'animals/VuenaFox.glb' },
-      { id: 'main', name: 'Рыжая (Khronos)', file: 'animals/FoxKhronos.glb' },
-      { id: 'toon', name: 'Стилизованная', file: 'animals/Fox.glb' } ] },
+    gait: { walk: 0.56, run: 1.15 }, variants: [
+      { id: 'main', name: 'Рыжая (Khronos)', file: 'animals/FoxKhronos.glb' } ] },
   { id: 'owl', name: 'Сова', section: 'wild', temperament: 'curious', height: 0.45, fit: 'height', radius: 0.26,
     gait: { walk: 0.32, run: 0.85 }, variants: [
       { id: 'vuena', name: 'Сова (Vuena)', file: 'animals/VuenaOwl.glb', clipMap: { fly: 'run' }, stride: 0.55 } ] },

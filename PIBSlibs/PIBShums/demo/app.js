@@ -132,6 +132,8 @@ const vb = $('#viewBar');
 for (const [k, i, l] of views) vb.append(k === '|' ? el('div', { class: 'sep' }) : el('button', { 'data-view': k, onclick: () => { if (k === 'base') { C().setAnimation('base'); focus('full'); } else if (k === 'shot') shot(); else focus(k); } }, ic(i, l)));
 vb.append(el('div', { class: 'sep' }));
 for (const [t, i, l] of [['orbit', 'mouse-pointer-2', 'Камера'], ['hit', 'hand-metal', 'Бить'], ['touch', 'hand', 'Трогать']]) vb.append(el('button', { 'data-tool': t, onclick: () => setTool(t) }, ic(i, l)));
+vb.append(el('div', { class: 'sep' }));
+vb.append(el('button', { 'data-world': '', title: 'Жизнь людей на сетке', onclick: () => setWorldMode(!worldMode) }, ic('globe', 'Мир')));
 function shot() { renderer.render(scene, camera); const a = el('a', { href: renderer.domElement.toDataURL('image/png'), download: 'character.png' }); a.click(); }
 function layout() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; const mobile = w <= 820;
@@ -726,6 +728,12 @@ function separateChars(dt) {
 const clock = new THREE.Clock(); let frameId = 0;
 renderer.setAnimationLoop(() => { try {
   const dt = Math.min(clock.getDelta(), .05); Character.frameId = ++frameId;
+  if (worldMode && worldScene) {
+    if (worldObj) { try { worldObj.step(dt); } catch (e) { if (!window.__we1) { window.__we1 = 1; console.error('world', e); } } }
+    tween = null; controls.update(); updateWorldBubble();
+    try { renderer.render(worldScene, camera); } catch (e) {}
+    return;
+  }
   try { stepSocial(dt); } catch (e) { if (!window.__e1) { window.__e1 = 1; console.error('social', e); } }
   try { stepWander(dt); } catch (e) { if (!window.__e3) { window.__e3 = 1; console.error('wander', e); } }
   try { separateChars(dt); } catch (e) { if (!window.__e2) { window.__e2 = 1; console.error('separate', e); } }
@@ -735,5 +743,137 @@ renderer.setAnimationLoop(() => { try {
   if (tween) { tween.t = Math.min(1, tween.t + dt / 0.85); const k = tween.t < .5 ? 4 * tween.t ** 3 : 1 - ((-2 * tween.t + 2) ** 3) / 2; controls.target.lerpVectors(tween.t0, tween.t1, k); const sp0 = tween.sp0, sp1 = tween.sp1; const sph = new THREE.Spherical(THREE.MathUtils.lerp(sp0.radius, sp1.radius, k), THREE.MathUtils.lerp(sp0.phi, sp1.phi, k), sp0.theta + tween.dth * k); camera.position.copy(controls.target).add(new V3().setFromSpherical(sph)); if (tween.t >= 1) tween = null; }
   controls.update(); renderer.render(scene, camera); } catch (e) { if (!window.__loopErr) { window.__loopErr = 1; console.error('loop', e); } }
 });
+/* ---------- Мир: свой сеточный мир людей (общий SharedWorld) ----------
+   Люди живут сами: ходят, разговаривают жестами, обнимаются, целуются,
+   держатся за руки, гладят животных. Редактор выше — для сборки внешности. */
+let worldMode = false, worldObj = null, worldScene = null, worldStarted = false, savedCam = null;
+const wBubble = $('#wBubble');
+let wBubbleActor = null, wBubbleUntil = 0;
+const _wbv = new THREE.Vector3();
+function updateWorldBubble() {
+  if (!wBubbleActor || performance.now() / 1000 > wBubbleUntil) { wBubble.style.opacity = '0'; wBubbleActor = null; return; }
+  const p = wBubbleActor.pos || wBubbleActor.group.position;
+  const h = wBubbleActor.kind === 'human' ? 1.95 : ((wBubbleActor.entry?.height || 1) * (wBubbleActor.params?.size || 1)) + 0.4;
+  _wbv.set(p.x, (p.y || 0) + h, p.z).project(camera);
+  if (_wbv.z > 1) { wBubble.style.opacity = '0'; return; }
+  wBubble.style.opacity = '1';
+  wBubble.style.left = Math.min(innerWidth - 100, Math.max(100, (_wbv.x * 0.5 + 0.5) * innerWidth)) + 'px';
+  wBubble.style.top = ((-_wbv.y * 0.5 + 0.5) * innerHeight - 10) + 'px';
+}
+function worldPhrase(actor) {
+  const w = worldObj;
+  const near = w ? w.nearestActor(actor.group.position, 'animal', 7) : null;
+  if (near) {
+    const t = near.entry?.temperament;
+    if (t === 'predator') return 'Осторожно! Рядом хищник…';
+    if (t === 'pet') return 'Какой хороший пёс! Иди сюда.';
+    if (t === 'fish') return 'А в пруду рыба плавает.';
+    if (t === 'bold') return 'Бык выглядит серьёзно. Не подойду близко.';
+    return 'Какое милое животное!';
+  }
+  const other = w ? w.nearestActor(actor.group.position, 'human', 7) : null;
+  return other ? 'Привет! Хороший денёк.' : ['Красивый денёк для прогулки.', 'Хорошо тут — просторно и спокойно.', 'Пойду пройдусь, посмотрю окрестности.'][(Math.random() * 3) | 0];
+}
+function buildWorldScene() {
+  worldScene = new THREE.Scene();
+  try { worldScene.environment = scene.environment; worldScene.environmentIntensity = .55; } catch (e) {}
+  const k2 = new THREE.DirectionalLight(0xfff0e4, 2.5); k2.position.set(2.6, 4.2, 3.8); k2.castShadow = true; k2.shadow.mapSize.set(2048, 2048);
+  Object.assign(k2.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: .5, far: 20 }); k2.shadow.bias = -0.0004; k2.shadow.normalBias = .02; k2.shadow.radius = 4;
+  const f2 = new THREE.DirectionalLight(0xdbe6ff, .7); f2.position.set(-3.5, 2, 2.2);
+  const r2 = new THREE.DirectionalLight(0xffe0cc, 1.3); r2.position.set(-1.8, 3, -3.8);
+  worldScene.add(k2, f2, r2, new THREE.HemisphereLight(0xffffff, 0xcdb7a8, .35));
+  const wt = gridTex.clone(); wt.needsUpdate = true; wt.repeat.set(7.5, 7.5);
+  const fl = new THREE.Mesh(new THREE.CircleGeometry(7.5, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: wt, alphaMap: fadeTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: .9 }));
+  fl.position.y = -0.002; worldScene.add(fl);
+  const shp = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: .28 })); shp.receiveShadow = true; worldScene.add(shp);
+  const P = { x: 4.4, z: -3.2, r: 1.9, y: .02, orbitR: 1.15 };
+  const rim2 = new THREE.Mesh(new THREE.RingGeometry(P.r - .04, P.r + .16, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xcac2ae, roughness: 1 }));
+  rim2.position.set(P.x, .003, P.z); rim2.receiveShadow = true; worldScene.add(rim2);
+  const wat = new THREE.Mesh(new THREE.CircleGeometry(P.r, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6fb3c9, roughness: .3, transparent: true, opacity: .5 }));
+  wat.position.set(P.x, .006, P.z); worldScene.add(wat);
+  return P;
+}
+async function spawnWorldHuman(opts = {}) {
+  if (!worldObj) return null;
+  try { return await worldObj.spawnHuman(lib, { sex: opts.sex || (Math.random() < .5 ? 'm' : 'f'), race: 'european', build: 'slim', pos: opts.pos || worldObj._randPos() }); }
+  catch (e) { console.warn('world human', e); return null; }
+}
+async function spawnWorldAnimal(entry) {
+  if (!worldObj) return null;
+  try {
+    const v = worldObj._variantOf(entry, (entry.variants[0] || {}).id);
+    const p = entry.temperament === 'fish' ? { ...worldObj._pondDef } : worldObj._randPos();
+    return await worldObj.spawnAnimal(entry, v, { params: { size: .92 + Math.random() * .16 }, pos: p });
+  } catch (e) { console.warn('world animal', e); return null; }
+}
+async function ensureWorld() {
+  if (worldObj || worldStarted) return worldObj;
+  worldStarted = true;
+  const P = buildWorldScene();
+  const { SharedWorld } = await import('../../shared-world.js');
+  const { ANIMALS: AN2, variantOf: vo2 } = await import('../../PIBSanmls/catalog.js');
+  worldObj = new SharedWorld(worldScene, { boundsR: 7.2 });
+  worldObj.pond = { ...P };
+  worldObj._pondDef = P; worldObj._ANIMALS = AN2; worldObj._variantOf = vo2;
+  worldObj._randPos = () => { for (let i = 0; i < 20; i++) { const x = Math.random() * 6.8 - 3.4, z = Math.random() * 6.8 - 3.4; if (!worldObj.isPond(x, z)) return { x, z }; } return { x: -2, z: 2 }; };
+  worldObj.onTalk = (text, actor) => { wBubble.textContent = text; wBubbleActor = actor; wBubbleUntil = performance.now() / 1000 + 3.8; wBubble.style.opacity = '1'; };
+  await spawnWorldHuman({ sex: 'm', pos: { x: -1.4, z: .8 } });
+  await spawnWorldHuman({ sex: 'f', pos: { x: 1.2, z: -.6 } });
+  const dog = AN2.find(e => e.id === 'dog'), cat = AN2.find(e => e.id === 'cat');
+  if (dog) await spawnWorldAnimal(dog);
+  if (cat) await spawnWorldAnimal(cat);
+  return worldObj;
+}
+function buildWorldBar() {
+  const bar = $('#worldBar'); bar.replaceChildren();
+  bar.append(el('button', { class: 'sp back', onclick: () => setWorldMode(false) }, ic('arrow-left', 'Редактор')));
+  bar.append(el('span', { class: 'sep' }));
+  bar.append(el('button', { class: 'sp human', onclick: () => spawnWorldHuman() }, ic('user-plus', 'Человек')));
+  for (const e of (worldObj?._ANIMALS || [])) bar.append(el('button', { class: 'sp', title: e.name, onclick: () => spawnWorldAnimal(e) }, ic('paw-print', e.name)));
+  bar.append(el('span', { class: 'sep' }));
+  bar.append(el('button', { class: 'sp clear', onclick: () => { if (worldObj) for (const a of [...worldObj.actors]) worldObj.removeActor(a); } }, ic('trash-2', 'Очистить')));
+  icons();
+}
+async function setWorldMode(on) {
+  if (on === worldMode) return;
+  worldMode = on;
+  document.body.classList.toggle('world-mode', on);
+  document.querySelectorAll('#viewBar button[data-world]').forEach(b => b.classList.toggle('on', on));
+  if (on) {
+    savedCam = { pos: camera.position.clone(), tgt: controls.target.clone(), max: controls.maxDistance };
+    try { bootLogo.finished = true; bootLogo._skip = true; if (bootLogo.el) bootLogo.el.remove(); } catch (e) {}
+    try { stopSocial(); } catch (e) {}
+    controls.maxDistance = 30;
+    controls.target.set(0, .7, 0); camera.position.set(3.4, 2, 5.2); tween = null;
+    await ensureWorld();
+    buildWorldBar();
+    if (worldObj) setMsg('Мир людей: они живут сами — подходят, обнимаются, гладят животных');
+  } else {
+    if (savedCam) { camera.position.copy(savedCam.pos); controls.target.copy(savedCam.tgt); controls.maxDistance = savedCam.max; }
+    wBubble.style.opacity = '0'; wBubbleActor = null;
+  }
+}
+/* world-mode picking: click a creature — it reacts / says something */
+const wRay = new THREE.Raycaster();
+let wDown = null;
+canvas.addEventListener('pointerdown', e => { if (worldMode) wDown = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!worldMode || !worldObj || !wDown) return;
+  const was = wDown; wDown = null;
+  if (Math.hypot(e.clientX - was[0], e.clientY - was[1]) > 6) return;
+  const rect = canvas.getBoundingClientRect();
+  const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1, ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  wRay.setFromCamera({ x: nx, y: ny }, camera);
+  const hits = wRay.intersectObjects(worldScene.children, true);
+  for (const h of hits) {
+    let o = h.object, actor = null;
+    while (o) { if (o.userData && o.userData.actor) { actor = o.userData.actor; break; } o = o.parent; }
+    if (!actor) continue;
+    if (actor.kind === 'animal') worldObj.pokeActor(actor, camera.position.clone());
+    else if (actor.kind === 'human') worldObj.humanSay(actor, worldPhrase(actor));
+    break;
+  }
+});
+
 bootLogo.finish();
-window.__hv = { chars, lib, scene, camera, controls, HL, social, startSocial, render, C };
+window.__hv = { chars, lib, scene, camera, controls, HL, social, startSocial, render, C, setWorldMode: on => setWorldMode(on), worldMode: () => worldMode, hvWorld: () => worldObj, worldScene: () => worldScene };

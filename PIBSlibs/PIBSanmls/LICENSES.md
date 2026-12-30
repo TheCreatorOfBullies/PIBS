@@ -35,3 +35,15 @@ as-shipped by Quaternius; code only crossfades, retimes and moves the root.
   (free for personal/non-commercial use). Photoreal textured deer, 12-joint
   authored rig (idle/walk/run/attack). Included per project owner's explicit
   request for realistic furred models; replace before any commercial use.
+
+- Vinish realistic rigged animals (`VinishHorse.glb`, `VinishCow.glb`,
+  `VinishSheep.glb`, `VinishWolf.glb`, `VinishFox.glb`, `VinishRoeDeer.glb`,
+  `VinishReindeer.glb`, `VinishMoose.glb`, `VinishBear.glb`): "Bay Horse" etc.
+  by **vinish.dev** (https://vinish.dev/free-3d-models), **CC BY 4.0**
+  (https://creativecommons.org/licenses/by/4.0/). Obtained via the
+  EggHeadStudio/NewDawn mirror (github.com/EggHeadStudio/NewDawn,
+  `public/assets/animals/`). Modified: geometry simplified, textures resized
+  to ≤512px and JPEG-encoded, animation names lowercased; skeletons and clips
+  retained. Attribution required by CC BY 4.0.
+  Specific source pages: horses, cows, sheep, wolves, foxes, deer, moose,
+  bears under https://vinish.dev/free-3d-models/.

@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>GORESIM · PIBS игры</title>
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b0d10; color:#e8ecf1;
+    font-family:-apple-system, system-ui, "Segoe UI", Roboto, sans-serif; overscroll-behavior:none; }
+  #stage { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .glass { background:rgba(13,16,21,.72); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+    border:1px solid rgba(255,255,255,.12); border-radius:16px; box-shadow:0 8px 30px rgba(0,0,0,.45); }
+  button { font-family:inherit; color:inherit; }
+  i[data-lucide], .lucide { width:20px; height:20px; flex:none; }
+  svg.lucide { vertical-align:middle; }
+
+  /* ---------- boot / start screen ---------- */
+  #bootOverlay { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(120% 90% at 50% 0%, #232b36 0%, #0b0d10 60%); padding:16px; overflow:auto; }
+  #bootCard { max-width:860px; width:100%; text-align:center; padding:26px 22px 20px; }
+  #bootCard h1 { margin:0; font-size:clamp(38px,8vw,72px); font-weight:900; font-style:italic; letter-spacing:.02em; line-height:1;
+    background:linear-gradient(180deg,#fff 30%,#ff5a4e 78%,#b3121f); -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 4px 14px rgba(200,20,30,.35)); }
+  #bootCard .tagline { opacity:.65; margin:6px 0 18px; font-size:14px; }
+  .mapRow { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-bottom:16px; }
+  .mapCard { width:220px; text-align:left; padding:14px; cursor:pointer; background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.14); border-radius:14px; color:inherit; transition:transform .12s, border-color .12s; }
+  .mapCard:hover { transform:translateY(-2px); }
+  .mapCard.sel { border-color:#ff4b3e; box-shadow:0 0 0 1px #ff4b3e, 0 8px 24px rgba(220,40,50,.25); }
+  .mapCard b { display:block; font-size:16px; margin-bottom:4px; }
+  .mapCard p { margin:0; font-size:12.5px; line-height:1.45; opacity:.65; }
+  .mapThumb { height:74px; border-radius:9px; margin-bottom:10px; }
+  .thumbLab { background:linear-gradient(135deg,#f4f7fa 0%,#cfd9e2 55%,#8fb6c9 56%,#dcebf3 100%); }
+  .thumbWare { background:linear-gradient(160deg,#3a2f26 0%,#5a4632 45%,#2b2119 46%,#77603f 100%); }
+  #btnPlay { font-size:19px; font-weight:800; letter-spacing:.04em; padding:15px 44px; border-radius:14px; border:0; cursor:pointer;
+    background:linear-gradient(180deg,#ff5a48,#c81623); color:#fff; box-shadow:0 10px 28px rgba(210,30,40,.45); }
+  #btnPlay:disabled { opacity:.45; cursor:wait; box-shadow:none; }
+  #btnPlay:not(:disabled):hover { filter:brightness(1.12); }
+  #ldMsg { min-height:20px; margin-top:12px; font-size:13px; opacity:.75; }
+  .helpGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:6px 18px; text-align:left;
+    font-size:12.5px; line-height:1.5; opacity:.85; margin:16px auto 0; max-width:720px; }
+  .helpGrid code { background:rgba(255,255,255,.12); border-radius:5px; padding:1px 6px; font-size:11px; color:#ffd9d4; }
+  .bootLinks { margin-top:14px; font-size:12px; opacity:.55; }
+  .bootLinks a { color:#9fc3ff; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; inset:0; z-index:20; pointer-events:none; display:none; }
+  #hud.on { display:block; }
+  #crosshair { position:absolute; left:50%; top:50%; width:26px; height:26px; transform:translate(-50%,-50%); }
+  #crosshair::before, #crosshair::after { content:""; position:absolute; background:rgba(255,255,255,.92);
+    box-shadow:0 0 3px rgba(0,0,0,.8); }
+  #crosshair::before { left:50%; top:0; width:2px; height:100%; transform:translateX(-50%);
+    clip-path:polygon(0 0,100% 0,100% 32%,0 32%,0 68%,100% 68%,100% 100%,0 100%); }
+  #crosshair::after { top:50%; left:0; height:2px; width:100%; transform:translateY(-50%);
+    clip-path:polygon(0 0,32% 0,32% 100%,0 100%,68% 100%,68% 0,100% 0,100% 100%); }
+  #hitmark { position:absolute; left:50%; top:50%; width:34px; height:34px; transform:translate(-50%,-50%) rotate(45deg); opacity:0; }
+  #hitmark::before, #hitmark::after { content:""; position:absolute; background:#ffd23e; box-shadow:0 0 4px rgba(0,0,0,.7); }
+  #hitmark::before { left:50%; top:0; width:3px; height:100%; transform:translateX(-50%); }
+  #hitmark::after { top:50%; left:0; height:3px; width:100%; transform:translateY(-50%); }
+  #hitmark.kill::before, #hitmark.kill::after { background:#ff3b30; }
+
+  #topBar { position:absolute; top:10px; right:12px; display:flex; gap:8px; pointer-events:auto; }
+  .tbtn { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; cursor:pointer;
+    background:rgba(13,16,21,.66); border:1px solid rgba(255,255,255,.16); color:#e8ecf1; }
+  .tbtn:hover { background:rgba(35,42,52,.85); }
+  #logoHud { position:absolute; top:10px; left:14px; font-weight:900; font-style:italic; font-size:19px; letter-spacing:.03em;
+    text-shadow:0 2px 8px rgba(0,0,0,.7); }
+  #logoHud span { color:#ff5a48; }
+  #npcCounter { position:absolute; top:36px; left:14px; font-size:12px; opacity:.8; text-shadow:0 1px 4px #000; }
+
+  #hpWrap { position:absolute; left:14px; bottom:16px; width:min(270px,42vw); pointer-events:none; }
+  #hpLabel { font-size:11px; font-weight:700; letter-spacing:.12em; opacity:.85; text-shadow:0 1px 4px #000; margin-bottom:4px; }
+  #hpBar { height:13px; border-radius:7px; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.25); overflow:hidden; }
+  #hpFill { height:100%; width:100%; background:linear-gradient(90deg,#37d67a,#a8e063); transition:width .15s; }
+  #hpFill.low { background:linear-gradient(90deg,#e02020,#ff7a3c); }
+  #serumChips { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px; min-height:22px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; padding:3px 8px; border-radius:99px;
+    background:rgba(10,12,16,.7); border:1px solid rgba(255,255,255,.25); }
+  .chip svg { width:12px; height:12px; }
+
+  #weapBar { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); display:flex; gap:6px; pointer-events:auto; }
+  .wslot { min-width:56px; padding:7px 8px 5px; border-radius:11px; text-align:center; cursor:pointer; user-select:none;
+    background:rgba(13,16,21,.62); border:1px solid rgba(255,255,255,.14); color:#cfd6df; }
+  .wslot svg { width:21px; height:21px; }
+  .wslot .wn { display:block; font-size:9.5px; font-weight:700; letter-spacing:.04em; margin-top:1px; white-space:nowrap; }
+  .wslot .wk { display:block; font-size:8.5px; opacity:.55; }
+  .wslot.on { background:rgba(198,22,35,.78); border-color:#ff8a7a; color:#fff; box-shadow:0 0 14px rgba(230,40,50,.5); }
+
+  #serumPanel { position:absolute; right:12px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; gap:6px; pointer-events:auto; }
+  #serumPanel .slabel { font-size:9.5px; font-weight:800; letter-spacing:.14em; text-align:center; opacity:.75; text-shadow:0 1px 3px #000; }
+  .sbtn { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; cursor:pointer; position:relative;
+    background:rgba(13,16,21,.62); border:1.5px solid rgba(255,255,255,.22); color:#e8ecf1; transition:transform .1s; }
+  .sbtn:hover { transform:scale(1.1); }
+  .sbtn svg { width:20px; height:20px; }
+  .sbtn .cd { position:absolute; inset:0; border-radius:50%; background:conic-gradient(rgba(0,0,0,.72) calc(var(--p,0)*1turn), transparent 0); }
+  .sbtn.active { border-color:#53e0a0; box-shadow:0 0 12px rgba(60,220,150,.55); }
+  .sbtn .sk { position:absolute; bottom:-2px; right:-2px; font-size:8px; background:#000; border-radius:4px; padding:0 3px; opacity:.75; }
+
+  #hint { position:absolute; left:50%; bottom:78px; transform:translateX(-50%); font-size:13px; font-weight:600;
+    background:rgba(10,12,16,.65); padding:6px 14px; border-radius:99px; border:1px solid rgba(255,255,255,.18);
+    opacity:0; transition:opacity .25s; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis; }
+  #hint.on { opacity:1; }
+  #toast { position:absolute; left:50%; top:18%; transform:translateX(-50%); font-size:22px; font-weight:900; font-style:italic;
+    text-shadow:0 3px 12px rgba(0,0,0,.8); opacity:0; transition:opacity .3s; pointer-events:none; text-align:center; }
+  #toast.on { opacity:1; }
+
+  #dmgVin { position:fixed; inset:0; z-index:15; pointer-events:none; opacity:0;
+    background:radial-gradient(ellipse at center, transparent 52%, rgba(160,0,10,.55) 100%); }
+  #serumTint { position:fixed; inset:0; z-index:14; pointer-events:none; opacity:0; transition:opacity .4s; }
+  #bloodCanvas { position:fixed; inset:0; z-index:16; pointer-events:none; }
+  #lockHint { position:fixed; inset:0; z-index:30; display:none; align-items:center; justify-content:center; cursor:pointer;
+    background:rgba(5,6,8,.45); font-size:20px; font-weight:800; letter-spacing:.04em; text-align:center; }
+  #lockHint.on { display:flex; }
+
+  /* ---------- overlays: menu/help/death ---------- */
+  .overlay { position:fixed; inset:0; z-index:40; display:none; align-items:center; justify-content:center; padding:14px; }
+  .overlay.on { display:flex; }
+  .sheet { max-width:760px; width:100%; max-height:92vh; overflow:auto; padding:20px; }
+  .sheet h2 { margin:0 0 4px; font-size:21px; }
+  .sheet .sub { opacity:.6; font-size:12.5px; margin-bottom:14px; }
+  .sheet h3 { margin:16px 0 8px; font-size:12px; letter-spacing:.14em; opacity:.7; text-transform:uppercase; }
+  .gridBtns { display:flex; flex-wrap:wrap; gap:7px; }
+  .gbtn { display:inline-flex; align-items:center; gap:6px; padding:9px 13px; border-radius:11px; cursor:pointer; font-size:13px; font-weight:700;
+    background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.16); color:#e8ecf1; }
+  .gbtn:hover { background:rgba(255,255,255,.15); }
+  .gbtn svg { width:17px; height:17px; }
+  .gbtn.sel { background:#c61623; border-color:#ff8a7a; color:#fff; }
+  .gbtn.danger { border-color:rgba(255,90,80,.5); }
+  .rowBtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:18px; }
+  .bigBtn { flex:1; padding:13px; border-radius:12px; border:0; cursor:pointer; font-size:15px; font-weight:800;
+    background:linear-gradient(180deg,#ff5a48,#c81623); color:#fff; min-width:150px; }
+  .ghostBtn { padding:13px 18px; border-radius:12px; cursor:pointer; font-size:14px; font-weight:700;
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.2); color:#e8ecf1; }
+  .ctlTable { width:100%; border-collapse:collapse; font-size:13px; }
+  .ctlTable td { padding:5px 6px; border-bottom:1px solid rgba(255,255,255,.07); }
+  .ctlTable td:first-child { white-space:nowrap; width:42%; opacity:.9; }
+  .ctlTable code { background:rgba(255,255,255,.12); border-radius:5px; padding:1px 7px; font-size:11.5px; color:#ffd9d4; }
+  #deathOverlay .sheet { text-align:center; }
+  #deathOverlay h2 { font-size:34px; color:#ff4b3e; font-style:italic; }
+
+  /* ---------- mobile controls ---------- */
+  #touchUI { position:fixed; inset:0; z-index:25; pointer-events:none; display:none; }
+  #touchUI.on { display:block; }
+  #joyBase { position:absolute; left:22px; bottom:96px; width:118px; height:118px; border-radius:50%; pointer-events:auto;
+    background:rgba(255,255,255,.06); border:1.5px solid rgba(255,255,255,.25); touch-action:none; }
+  #joyKnob { position:absolute; left:50%; top:50%; width:52px; height:52px; border-radius:50%; transform:translate(-50%,-50%);
+    background:rgba(255,255,255,.28); border:1.5px solid rgba(255,255,255,.5); }
+  .tbtnBig { position:absolute; pointer-events:auto; border-radius:50%; display:grid; place-items:center; touch-action:none;
+    background:rgba(13,16,21,.6); border:1.5px solid rgba(255,255,255,.3); color:#fff; font-weight:800; }
+  .tbtnBig:active { background:rgba(198,22,35,.8); }
+  #btnFire { right:26px; bottom:104px; width:88px; height:88px; font-size:13px; }
+  #btnJump { right:128px; bottom:84px; width:62px; height:62px; }
+  #btnJump svg { width:26px; height:26px; }
+  #btnWPrev, #btnWNext { bottom:196px; width:46px; height:46px; }
+  #btnWPrev { right:128px; } #btnWNext { right:26px; }
+  #btnWPrev svg, #btnWNext svg { width:22px; height:22px; }
+  #portalBtns { position:absolute; right:26px; bottom:250px; display:none; gap:7px; pointer-events:auto; }
+  #portalBtns.on { display:flex; }
+  .pbtn { padding:9px 12px; border-radius:11px; font-size:12px; font-weight:800; cursor:pointer;
+    background:rgba(13,16,21,.66); border:1px solid rgba(255,255,255,.25); color:#e8ecf1; display:inline-flex; gap:5px; align-items:center; }
+  .pbtn svg { width:15px; height:15px; }
+  .pbtn.sel { background:#7a3cff; border-color:#b493ff; }
+  @media (max-width:760px) {
+    #weapBar .wslot { min-width:44px; padding:5px 5px 3px; }
+    #weapBar .wslot .wn { display:none; }
+    #weapBar .wslot .wk { display:none; }
+    #serumPanel { top:auto; bottom:300px; transform:none; right:8px; }
+    .sbtn { width:38px; height:38px; }
+    #hpWrap { bottom:170px; }
+    #logoHud { font-size:16px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="logoHud">GORE<span>SIM</span></div>
+  <div id="npcCounter"></div>
+  <div id="crosshair"></div>
+  <div id="hitmark"></div>
+  <div id="topBar">
+    <button class="tbtn" id="btnMenu" title="Спавн-меню (Tab)"><i data-lucide="plus"></i></button>
+    <button class="tbtn" id="btnSound" title="Звук (M)"><i data-lucide="volume-2"></i></button>
+    <button class="tbtn" id="btnHelp" title="Помощь (H)"><i data-lucide="circle-help"></i></button>
+    <button class="tbtn" id="btnExit" title="Выйти в меню"><i data-lucide="log-out"></i></button>
+  </div>
+  <div id="serumPanel"><div class="slabel">СЫВОРОТКИ</div></div>
+  <div id="hpWrap">
+    <div id="serumChips"></div>
+    <div id="hpLabel">ЗДОРОВЬЕ</div>
+    <div id="hpBar"><div id="hpFill"></div></div>
+  </div>
+  <div id="weapBar"></div>
+  <div id="hint"></div>
+  <div id="toast"></div>
+</div>
+
+<div id="serumTint"></div>
+<div id="dmgVin"></div>
+<canvas id="bloodCanvas"></canvas>
+<div id="lockHint"><div>⏸ Пауза<br><span style="font-size:14px;font-weight:600;opacity:.8">Клик — продолжить</span></div></div>
+
+<!-- Mobile controls -->
+<div id="touchUI">
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <button class="tbtnBig" id="btnFire">ОГОНЬ</button>
+  <button class="tbtnBig" id="btnJump"><i data-lucide="arrow-big-up"></i></button>
+  <button class="tbtnBig" id="btnWPrev"><i data-lucide="chevron-left"></i></button>
+  <button class="tbtnBig" id="btnWNext"><i data-lucide="chevron-right"></i></button>
+  <div id="portalBtns">
+    <button class="pbtn sel" data-mode="spawn"><i data-lucide="sparkles"></i>Спавн</button>
+    <button class="pbtn" data-mode="grab"><i data-lucide="hand"></i>Хватать</button>
+    <button class="pbtn" data-mode="delete"><i data-lucide="trash-2"></i>Удалить</button>
+  </div>
+</div>
+
+<!-- Spawn menu -->
+<div class="overlay" id="menuOverlay">
+  <div class="sheet glass">
+    <h2>Спавнер</h2>
+    <div class="sub">Выбери, кого ставит портал-пушка (ЛКМ по земле). Характер применяется к людям.</div>
+    <h3>Люди</h3>
+    <div class="gridBtns" id="spawnHumans">
+      <button class="gbtn" data-spawn="man"><i data-lucide="person-standing"></i>Мужчина</button>
+      <button class="gbtn" data-spawn="woman"><i data-lucide="person-standing"></i>Женщина</button>
+    </div>
+    <h3>Характер NPC</h3>
+    <div class="gridBtns" id="spawnChars">
+      <button class="gbtn" data-char="doll"><i data-lucide="ghost"></i>Кукла — не двигается</button>
+      <button class="gbtn" data-char="passive"><i data-lucide="heart"></i>Пассив</button>
+      <button class="gbtn sel" data-char="social"><i data-lucide="messages-square"></i>Ходок — ходит и болтает</button>
+      <button class="gbtn" data-char="aggressive"><i data-lucide="swords"></i>Агрессор</button>
+    </div>
+    <h3>Животные</h3>
+    <div class="gridBtns" id="spawnAnimals"></div>
+    <h3>Объекты</h3>
+    <div class="gridBtns" id="spawnProps">
+      <button class="gbtn" data-spawn="barrel"><i data-lucide="bomb"></i>Бочка (взрыв)</button>
+      <button class="gbtn" data-spawn="crate"><i data-lucide="box"></i>Ящик</button>
+    </div>
+    <h3>Массово</h3>
+    <div class="gridBtns">
+      <button class="gbtn" id="btnWave5"><i data-lucide="users"></i>5 случайных людей</button>
+      <button class="gbtn" id="btnWaveAgro"><i data-lucide="skull"></i>3 агрессора</button>
+      <button class="gbtn danger" id="btnClearDead"><i data-lucide="brush"></i>Убрать трупы</button>
+      <button class="gbtn danger" id="btnClearAll"><i data-lucide="trash-2"></i>Убрать всех</button>
+    </div>
+    <div class="rowBtns">
+      <button class="bigBtn" id="btnMenuClose">Готово — играть</button>
+    </div>
+    <div class="sub" style="margin-top:12px;margin-bottom:0">Портал: ЛКМ по полу — заспавнить выбранное · держать ЛКМ на NPC — схватить лучом · ПКМ — удалить цель под прицелом</div>
+  </div>
+</div>
+
+<!-- Help -->
+<div class="overlay" id="helpOverlay">
+  <div class="sheet glass">
+    <h2>Управление</h2>
+    <div class="sub">GORESIM — песочница на библиотеках PIBS. Спавни людей и животных, задавай характеры, вооружайся и смотри, что будет.</div>
+    <table class="ctlTable">
+      <tr><td><code>W A S D</code> + мышь</td><td>Движение и обзор (pointer lock)</td></tr>
+      <tr><td><code>Shift</code> / <code>Space</code></td><td>Бег / прыжок</td></tr>
+      <tr><td><code>1</code>–<code>8</code>, колесо</td><td>Портал-пушка, пистолет, винтовка, дробовик, ПП, бита, катана, кувалда</td></tr>
+      <tr><td><code>ЛКМ</code></td><td>Огонь / удар. Портал-пушка: клик по земле — спавн, держать на NPC — захват лучом</td></tr>
+      <tr><td><code>ПКМ</code></td><td>Портал-пушка: удалить цель под прицелом</td></tr>
+      <tr><td><code>R</code></td><td>Перезарядка</td></tr>
+      <tr><td><code>Tab</code></td><td>Спавн-меню: кого ставит портал-пушка + характер NPC</td></tr>
+      <tr><td><code>F1</code>–<code>F12</code> или кнопки справа</td><td>12 сывороток с эффектами</td></tr>
+      <tr><td><code>M</code> / <code>H</code> / <code>Esc</code></td><td>Звук / помощь / пауза</td></tr>
+      <tr><td>Мобильный</td><td>Левый стик — движение, свайп справа — обзор, кнопки: ОГОНЬ, прыжок, смена оружия. Портал: режим кнопками Спавн/Хватать/Удалить.</td></tr>
+    </table>
+    <div class="rowBtns"><button class="bigBtn" id="btnHelpClose">Понял</button></div>
+  </div>
+</div>
+
+<!-- Death -->
+<div class="overlay" id="deathOverlay">
+  <div class="sheet glass">
+    <h2>Ты мёртв 💀</h2>
+    <div class="sub" id="deathText">NPC оказались агрессивнее тебя.</div>
+    <div class="rowBtns">
+      <button class="bigBtn" id="btnRespawn">Возродиться</button>
+      <button class="ghostBtn" id="btnDeathExit">В меню</button>
+    </div>
+  </div>
+</div>
+
+<!-- Boot screen -->
+<div id="bootOverlay">
+  <div id="bootCard" class="glass" style="background:rgba(13,16,21,.55)">
+    <div style="font-size:11px;letter-spacing:.3em;opacity:.55;font-weight:800">PIBS · ИГРЫ · ПЕСОЧНИЦА</div>
+    <h1>GORESIM</h1>
+    <div class="tagline">Первая песочница на библиотеках PIBShums + PIBSanmls: спавни живых людей в белье, задавай им характер, бери портал-пушку — и делай, что хочешь.</div>
+    <div class="mapRow">
+      <button class="mapCard sel" data-map="lab">
+        <div class="mapThumb thumbLab"></div>
+        <b>🧪 Белая лаборатория</b>
+        <p>Стеклянные перегородки, стерильный свет, капсулы содержания. Кровь на белом — очень наглядно.</p>
+      </button>
+      <button class="mapCard" data-map="warehouse">
+        <div class="mapThumb thumbWare"></div>
+        <b>📦 Склад</b>
+        <p>Сумерки, контейнеры, ящики и взрывные бочки. Темнее и уютнее для ночного зрения.</p>
+      </button>
+    </div>
+    <button id="btnPlay" disabled>Загрузка…</button>
+    <div id="ldMsg">Подключаемся к библиотекам…</div>
+    <div class="helpGrid">
+      <div><code>ЛКМ</code> портал-пушка: спавн / захват лучом / ПКМ — удалить</div>
+      <div><code>1</code>–<code>8</code> оружие: портал, пистолет, винтовка, дробовик, ПП, бита, катана, кувалда</div>
+      <div><code>Tab</code> спавн-меню и характер NPC: кукла / пассив / ходок / агрессор</div>
+      <div><code>F1</code>–<code>F12</code> сыворотки: сила, скорость, гигант, титан, замедление, ярость…</div>
+    </div>
+    <div class="bootLinks"><a href="/">← На главную PIBS</a> · <a href="../../PIBSlibs/PIBShums/demo/">Редактор людей</a> · <a href="../../PIBSlibs/PIBSanmls/demo/">Животные</a></div>
+    <div style="font-size:11px;opacity:.4;margin-top:10px">18+ · вымышленные NPC · на базе библиотек PIBS (CC BY / CC0 ассеты, кредиты в LICENSES.md библиотек)</div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+} }
+</script>
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>

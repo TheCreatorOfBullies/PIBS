@@ -305,19 +305,26 @@ export class Tracers {
   }
 }
 
-// ---------- flying flesh chunks & innards (gibs) ----------
-// Pooled irregular meshes with gravity, floor bounce and spin. Chunk kinds:
-// flesh / meat / bone / fat; organ kinds: heart, intestines, liver/lung.
-// They settle on the floor for several seconds, then shrink away.
+// ---------- flying flesh chunks, innards & severed body parts ----------
+// Pooled chunks (flesh/meat/bone/fat) plus dedicated physics props for
+// severed limbs, heads and organs. When cannon-es is provided, chunks and
+// props get real bodies in their own world (floor plane + the map
+// colliders as static boxes) so they pile, roll and can be grabbed/thrown
+// with the portal gun; without it everything falls back to the kinematic
+// floor-bounce animation.
 export class Gibs {
   constructor(scene, cap = 120) {
+    this.scene = scene;
     this.items = []; this.head = 0;
+    this.props = [];
+    this.world = null; this.C = null; this.statics = [];
     this.geo = {
       chunk: new THREE.DodecahedronGeometry(1, 0),
       shard: new THREE.TetrahedronGeometry(1, 0),
       ball: new THREE.SphereGeometry(1, 9, 7),
       gut: new THREE.TorusGeometry(0.85, 0.3, 6, 12, 4.4),
       limb: new THREE.CapsuleGeometry(0.42, 1.4, 3, 8),
+      hair: new THREE.SphereGeometry(1.12, 14, 10, 0, Math.PI * 2, 0, 2.0),
     };
     this.mat = {
       flesh: new THREE.MeshStandardMaterial({ color: 0xb38568, roughness: 0.55, flatShading: true }),
@@ -328,6 +335,9 @@ export class Gibs {
       gut: new THREE.MeshStandardMaterial({ color: 0xc86a72, roughness: 0.28 }),
       organ: new THREE.MeshStandardMaterial({ color: 0x6d1420, roughness: 0.25 }),
       brain: new THREE.MeshStandardMaterial({ color: 0xd9a0a8, roughness: 0.35 }),
+      skin: new THREE.MeshStandardMaterial({ color: 0xc68863, roughness: 0.55 }),
+      hairDark: new THREE.MeshStandardMaterial({ color: 0x2a1c12, roughness: 0.9 }),
+      bloodWet: new THREE.MeshStandardMaterial({ color: 0x7d1218, roughness: 0.22 }),
     };
     for (let i = 0; i < cap; i++) {
       const m = new THREE.Mesh(this.geo.chunk, this.mat.flesh);
@@ -336,9 +346,63 @@ export class Gibs {
       scene.add(m);
       this.items.push({
         mesh: m, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(),
-        life: 0, size: 0.05, base: new THREE.Vector3(1, 1, 1), settled: false,
+        life: 0, size: 0.05, base: new THREE.Vector3(1, 1, 1), settled: false, body: null,
       });
     }
+  }
+  setPhysics(C, mapLike) {
+    if (!C) return;
+    this.C = C;
+    if (!this.world) {
+      const w = new C.World({ gravity: new C.Vec3(0, -9.82, 0) });
+      w.solver.iterations = 14;
+      w.allowSleep = true;
+      w.defaultContactMaterial.friction = 0.55;
+      w.defaultContactMaterial.restitution = 0.22;
+      const ground = new C.Body({ mass: 0, shape: new C.Plane() });
+      ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+      w.addBody(ground);
+      this.world = w;
+    }
+    if (mapLike) this.setMapStatics(mapLike);
+  }
+  setMapStatics(mapLike) {
+    if (!this.world || !mapLike) return;
+    const C = this.C;
+    for (const b of this.statics) { try { this.world.removeBody(b); } catch (e) {} }
+    this.statics = [];
+    const b = mapLike.bounds;
+    const wall = (x, z, hx, hz) => {
+      const body = new C.Body({ mass: 0 });
+      body.addShape(new C.Box(new C.Vec3(hx, 1.6, hz)));
+      body.position.set(x, 1.6, z);
+      this.world.addBody(body); this.statics.push(body);
+    };
+    wall(-b.x - 0.6, 0, 0.6, b.z + 1); wall(b.x + 0.6, 0, 0.6, b.z + 1);
+    wall(0, -b.z - 0.6, b.x + 1, 0.6); wall(0, b.z + 0.6, b.x + 1, 0.6);
+    for (const c of mapLike.colliders || []) {
+      const w = Math.max(0.1, c.x1 - c.x0), d = Math.max(0.1, c.z1 - c.z0);
+      const h = (w * d > 3.2) ? 0.85 : 3.2; // big footprints = tables (land on top)
+      const body = new C.Body({ mass: 0 });
+      body.addShape(new C.Box(new C.Vec3(w / 2, h / 2, d / 2)));
+      body.position.set((c.x0 + c.x1) / 2, h / 2, (c.z0 + c.z1) / 2);
+      this.world.addBody(body); this.statics.push(body);
+    }
+  }
+  removeProp(pr) {
+    const i = this.props.indexOf(pr);
+    if (i >= 0) this.props.splice(i, 1);
+    try { pr.group.removeFromParent(); } catch (e) {}
+    if (pr.body && this.world) { try { this.world.removeBody(pr.body); } catch (e) {} pr.body = null; }
+  }
+  clearProps() {
+    for (const pr of [...this.props]) this.removeProp(pr);
+  }
+  stats() {
+    let bodies = 0, sleeping = 0;
+    for (const it of this.items) if (it.body) { bodies++; if (it.body.sleepState === 2) sleeping++; }
+    for (const pr of this.props) if (pr.body) { bodies++; if (pr.body.sleepState === 2) sleeping++; }
+    return { bodies, sleeping, props: this.props.length, chunks: this.items.filter(i => i.life > 0).length };
   }
   _kind() {
     const r = Math.random();
@@ -350,6 +414,7 @@ export class Gibs {
   }
   _spawnOne(p, dir, power, kind, big = false) {
     const it = this.items[this.head]; this.head = (this.head + 1) % this.items.length;
+    if (it.body && this.world) { try { this.world.removeBody(it.body); } catch (e) {} it.body = null; }
     const m = it.mesh;
     let geo, mat, bs;
     if (kind === 'heart') { geo = this.geo.ball; mat = this.mat.heart; bs = [0.85, 1.15, 0.85]; }
@@ -376,6 +441,20 @@ export class Gibs {
     it.rotVel.set(rand(-11, 11), rand(-11, 11), rand(-11, 11));
     it.life = it.settledLife = rand(7, 14);
     it.settled = false;
+    if (this.world && this.C) {
+      const C = this.C;
+      const body = new C.Body({
+        mass: 0.03 + size * 3,
+        shape: new C.Sphere(Math.max(0.015, size * 0.95)),
+        position: new C.Vec3(m.position.x, m.position.y, m.position.z),
+        linearDamping: 0.05, angularDamping: 0.35,
+        allowSleep: true, sleepSpeedLimit: 0.18, sleepTimeLimit: 0.5,
+      });
+      body.velocity.set(it.vel.x, it.vel.y, it.vel.z);
+      body.angularVelocity.set(it.rotVel.x * 0.4, it.rotVel.y * 0.4, it.rotVel.z * 0.4);
+      this.world.addBody(body);
+      it.body = body;
+    }
     m.visible = true;
     return it;
   }
@@ -396,14 +475,94 @@ export class Gibs {
     this._spawnOne(p, dir, 2.6, 'limb', true);
     this.burst(p, dir, 2.4, 6, true);
   }
+  // Dedicated grabbable body part: severed limb segment, head, heart, gut…
+  // opts: { len, r } for limbs, { alignDir } to orient the part's long axis.
+  bodyProp(kind, p, dir, power = 3, opts = {}) {
+    const C = this.C, world = this.world;
+    const group = new THREE.Group();
+    const add = (mesh, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+      mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); return mesh;
+    };
+    let body = null, size = 0.14, mass = 0.3;
+    const d = (dir && dir.lengthSq && dir.lengthSq() > 1e-6) ? dir.clone().normalize() : new THREE.Vector3(0, 1, 0);
+    if (kind === 'limb') {
+      const len = opts.len || 0.42, r = opts.r || 0.05;
+      size = Math.max(0.12, len / 2); mass = 0.4 + len * 0.5;
+      add(new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(0.04, len - 2 * r), 3, 10), this.mat.skin));
+      add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.98, 10, 8), this.mat.bloodWet), 0, -len / 2, 0);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.32, r * 0.42, 0.07, 8), this.mat.bone), 0.012, -len / 2 - 0.025, 0, 0.3, 0, 0.25);
+      add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.04, 10, 8), this.mat.skin), 0, len / 2, 0);
+      if (world) body = new C.Body({ mass, shape: new C.Box(new C.Vec3(r * 1.3, len / 2, r * 1.3)), linearDamping: 0.08, angularDamping: 0.3, allowSleep: true, sleepSpeedLimit: 0.2, sleepTimeLimit: 0.6 });
+    } else if (kind === 'head') {
+      size = 0.13; mass = 0.55;
+      const skull = add(new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), this.mat.skin));
+      skull.scale.set(0.88, 1.03, 0.95);
+      const hair = add(new THREE.Mesh(this.geo.hair, this.mat.hairDark), 0, 0.014, -0.008);
+      hair.scale.set(0.094, 0.1, 0.092);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.056, 0.07, 10), this.mat.bloodWet), 0, -0.105, 0);
+      if (world) body = new C.Body({ mass, shape: new C.Sphere(0.1), linearDamping: 0.08, angularDamping: 0.3, allowSleep: true, sleepSpeedLimit: 0.2, sleepTimeLimit: 0.6 });
+    } else if (kind === 'heart') {
+      size = 0.07; mass = 0.09;
+      const hm = add(new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), this.mat.heart));
+      hm.scale.set(0.9, 1.2, 0.9);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.05, 8), this.mat.organ), 0.01, 0.06, 0, 0, 0, -0.3);
+      if (world) body = new C.Body({ mass, shape: new C.Sphere(0.055), linearDamping: 0.08, angularDamping: 0.3, allowSleep: true, sleepSpeedLimit: 0.2, sleepTimeLimit: 0.6 });
+    } else if (kind === 'gut') {
+      size = 0.09; mass = 0.14;
+      add(new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.03, 7, 14, 4.6), this.mat.gut), 0, 0, 0, 1.1, 0.4, 0.2);
+      if (world) body = new C.Body({ mass, shape: new C.Sphere(0.085), linearDamping: 0.08, angularDamping: 0.3, allowSleep: true, sleepSpeedLimit: 0.2, sleepTimeLimit: 0.6 });
+    } else {
+      size = 0.07; mass = 0.12;
+      const om = add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), this.mat.organ));
+      om.scale.set(1.3, 0.75, 1);
+      if (world) body = new C.Body({ mass, shape: new C.Sphere(0.06), linearDamping: 0.08, angularDamping: 0.3, allowSleep: true, sleepSpeedLimit: 0.2, sleepTimeLimit: 0.6 });
+    }
+    const align = (opts.alignDir && opts.alignDir.lengthSq() > 1e-6) ? opts.alignDir.clone().normalize() : d;
+    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), align);
+    group.position.copy(p);
+    const vel = new THREE.Vector3(
+      d.x * power + rand(-0.7, 0.7),
+      rand(1.2, 2.6) + Math.abs(d.y) * power * 0.4,
+      d.z * power + rand(-0.7, 0.7));
+    if (body) {
+      body.position.set(p.x, p.y, p.z);
+      const q = group.quaternion;
+      body.quaternion.set(q.x, q.y, q.z, q.w);
+      body.velocity.set(vel.x, vel.y, vel.z);
+      body.angularVelocity.set(rand(-7, 7), rand(-7, 7), rand(-7, 7));
+      world.addBody(body);
+    }
+    this.scene.add(group);
+    const prop = {
+      group, body, kind, size, life: opts.life || 60,
+      vel, rotVel: new THREE.Vector3(rand(-9, 9), rand(-9, 9), rand(-9, 9)), settled: false,
+    };
+    group.userData.goreProp = prop;
+    this.props.push(prop);
+    if (this.props.length > 44) this.removeProp(this.props[0]);
+    return prop;
+  }
   update(dt) {
     if (dt <= 0) return;
+    if (this.world) { try { this.world.step(1 / 60, Math.min(dt, 0.06), 3); } catch (e) {} }
     for (const it of this.items) {
       if (it.life <= 0) continue;
       it.life -= dt;
       const m = it.mesh;
-      if (it.life <= 0) { m.visible = false; continue; }
-      if (!it.settled) {
+      if (it.life <= 0) {
+        if (it.body && this.world) { try { this.world.removeBody(it.body); } catch (e) {} it.body = null; }
+        m.visible = false; continue;
+      }
+      if (it.body) {
+        const bp = it.body.position, bq = it.body.quaternion;
+        m.position.set(bp.x, bp.y, bp.z);
+        m.quaternion.set(bq.x, bq.y, bq.z, bq.w);
+        if (it.life < 1.2) { // shrink away: drop the invisible collider first
+          try { this.world.removeBody(it.body); } catch (e) {}
+          it.body = null;
+        }
+      } else if (!it.settled) {
         it.vel.y -= 9.8 * dt;
         m.position.addScaledVector(it.vel, dt);
         m.rotation.x += it.rotVel.x * dt;
@@ -422,6 +581,29 @@ export class Gibs {
         const s = Math.max(0.01, it.life / 1.2);
         m.scale.set(it.size * it.base.x * s, it.size * it.base.y * s, it.size * it.base.z * s);
       }
+    }
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const pr = this.props[i];
+      pr.life -= dt;
+      if (pr.life <= 0) { this.removeProp(pr); continue; }
+      if (pr.body) {
+        const bp = pr.body.position, bq = pr.body.quaternion;
+        pr.group.position.set(bp.x, bp.y, bp.z);
+        pr.group.quaternion.set(bq.x, bq.y, bq.z, bq.w);
+      } else if (!pr.settled) {
+        pr.vel.y -= 9.8 * dt;
+        pr.group.position.addScaledVector(pr.vel, dt);
+        pr.group.rotateX(pr.rotVel.x * dt); pr.group.rotateY(pr.rotVel.y * dt); pr.group.rotateZ(pr.rotVel.z * dt);
+        const floorY = Math.max(0.03, pr.size * 0.6);
+        if (pr.group.position.y < floorY) {
+          pr.group.position.y = floorY;
+          pr.vel.y = Math.abs(pr.vel.y) > 0.8 ? -pr.vel.y * 0.35 : 0;
+          pr.vel.x *= 0.55; pr.vel.z *= 0.55;
+          pr.rotVel.multiplyScalar(0.45);
+          if (pr.vel.length() < 0.4) pr.settled = true;
+        }
+      }
+      if (pr.life < 2) pr.group.scale.setScalar(Math.max(0.05, pr.life / 2));
     }
   }
 }
@@ -530,6 +712,7 @@ export class Sfx {
   dryFire() { this.tone(2200, 0.04, 'square', 0.12); this.noise(0.04, 'highpass', 4000, 0.15); }
   reload() { this.noise(0.07, 'bandpass', 1200, 0.3); this.noise(0.06, 'bandpass', 700, 0.35, 0.16); this.noise(0.08, 'bandpass', 1600, 0.4, 0.38); }
   swing() { this.noise(0.16, 'bandpass', rand(500, 900), 0.32); }
+  sawBuzz() { this.noise(0.12, 'bandpass', rand(1700, 2500), 0.15); this.tone(rand(115, 155), 0.1, 'sawtooth', 0.09, 85); }
   thwack(hard = 1) {
     this.tone(rand(120, 170), 0.14, 'sine', 0.6 * hard, 45);
     this.noise(0.12, 'lowpass', 700, 0.5 * hard);

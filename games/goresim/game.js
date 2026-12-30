@@ -135,6 +135,8 @@ async function boot() {
     });
     setMsg('Физика (cannon-es)…');
     try { Character.CANNON = await import('cannon-es'); } catch (e) { console.warn('cannon-es недоступен', e); }
+    // gibs get their own cannon world (floor + map colliders as statics)
+    if (Character.CANNON) { try { fx.gibs.setPhysics(Character.CANNON, null); } catch (e) { console.warn('gibs physics', e); } }
     G.world = new SharedWorld(scene, { boundsR: 10 });
     G.world.onTalk = (text, actor) => showBubble(actor, text);
     weapons = buildAllWeapons();
@@ -288,6 +290,8 @@ function loadMap(id) {
   }
   G.map = id === 'warehouse' ? buildWarehouse() : buildLab();
   G.mapId = id;
+  fx.gibs.clearProps();
+  if (fx.gibs.world) fx.gibs.setMapStatics(G.map);
   scene.add(G.map.group);
   scene.fog = G.map.fog;
   scene.background = new THREE.Color(id === 'warehouse' ? 0x14161a : 0xdfe8ee);
@@ -462,7 +466,10 @@ async function spawnNPC(sex, charType, pos) {
   actor.intent = null;
   actor.thinkT = 0;
   actor.group.visible = true;
-  actor.gore = { hp: 100, charType, dead: false, bleedT: 0, grabbed: false, hitFlash: 0 };
+  actor.gore = {
+    hp: 100, charType, dead: false, bleedT: 0, grabbed: false, hitFlash: 0,
+    parts: makeParts(), wounds: [], fractures: {}, crush: {}, bloodLoss: 0, squashT: 0, cause: null,
+  };
   actor.mind = new GoreMind(charType, actor, mindCtx);
   if (charType === 'doll') { try { actor.ch.speed = 0; } catch (e) {} }
   actor.thinkT = 0;
@@ -478,7 +485,7 @@ async function spawnAnimalById(id, pos) {
   const entry = animalById(id);
   if (!entry) return null;
   const av = await G.world.spawnAnimal(entry, entry.variants[0], { pos: { x: pos.x, z: pos.z } });
-  av.gore = { hp: (entry.height || 1) * 90, animal: true, dead: false, grabbed: false };
+  av.gore = { hp: (entry.height || 1) * 90, animal: true, dead: false, grabbed: false, wounds: [], bloodLoss: 0, cause: null };
   fx.particles.portalPuff(new V3(pos.x, 0, pos.z), 0x53e0a0);
   updateNpcCounter();
   return av;
@@ -606,9 +613,12 @@ function raycastWorld(ro, rd, maxDist = 60) {
 }
 
 // ---------------- combat ----------------
-// Visible severe damage: collapsing the distal bone of the hit limb hides
-// everything past the wound (forearm+hand, shin+foot, whole arm/leg). The
-// severed part itself lands on the floor as a gib.
+// Damage is tracked per body part (head / torso / arms / legs). Wounds keep
+// bleeding: blood loss drains health until the victim exsanguinates. Heavy
+// limb hits fracture (permanent bent bone) or crush (flattened, swollen
+// bone); a part reduced to 0 HP comes off as a physical gib that can be
+// grabbed and thrown. Death causes: headshot, destroyed organs, wounds or
+// bleeding out. Corpses keep coming apart.
 const SEVER_SEGS = [
   ['LeftArm', 'LeftForeArm', 'LeftForeArm'], ['LeftForeArm', 'LeftHand', 'LeftHand'],
   ['RightArm', 'RightForeArm', 'RightForeArm'], ['RightForeArm', 'RightHand', 'RightHand'],
@@ -621,28 +631,142 @@ function _segDist(p, a, b) {
   const dx = p.x - (a.x + abx * t), dy = p.y - (a.y + aby * t), dz = p.z - (a.z + abz * t);
   return { d: Math.hypot(dx, dy, dz), t };
 }
-function severLimb(actor, hitPoint, dir) {
+const PART_SEGS = {
+  head: [['Neck', 'Head']],
+  torso: [['Hips', 'Spine1'], ['Spine1', 'Spine2'], ['Spine2', 'Neck'], ['Hips', 'Neck']],
+  armL: [['LeftArm', 'LeftForeArm'], ['LeftForeArm', 'LeftHand']],
+  armR: [['RightArm', 'RightForeArm'], ['RightForeArm', 'RightHand']],
+  legL: [['LeftUpLeg', 'LeftLeg'], ['LeftLeg', 'LeftFoot']],
+  legR: [['RightUpLeg', 'RightLeg'], ['RightLeg', 'RightFoot']],
+};
+const PART_HP = { head: 55, torso: 130, armL: 75, armR: 75, legL: 95, legR: 95 };
+const LIMB_PARTS = ['armL', 'armR', 'legL', 'legR'];
+const CAUSE_TXT = {
+  headshot: 'смертельное ранение головы', organs: 'разрушены внутренние органы',
+  bleedout: 'истёк кровью', wounds: 'смертельные раны', explosion: 'взрыв',
+};
+function makeParts() {
+  const o = {};
+  for (const k in PART_HP) o[k] = { hp: PART_HP[k], max: PART_HP[k] };
+  return o;
+}
+function _boneW(ch, name) {
+  const i = ch?.idx?.[name];
+  return (i !== undefined && ch.bones[i]) ? ch.bones[i].getWorldPosition(new V3()) : null;
+}
+function partAtPoint(actor, p) {
+  const ch = actor.ch;
+  let best = { part: 'torso', a: 'Hips', b: 'Spine1', t: 0.5, d: 1e9 };
+  if (!ch?.idx || !ch?.bones) return best;
+  const hp = _boneW(ch, 'Head');
+  if (hp) {
+    const d = hp.distanceTo(p);
+    if (d < 0.36) best = { part: 'head', a: 'Neck', b: 'Head', t: 0.6, d };
+  }
+  for (const part of ['torso', 'armL', 'armR', 'legL', 'legR']) {
+    for (const [a, b] of PART_SEGS[part]) {
+      const pa = _boneW(ch, a), pb = _boneW(ch, b);
+      if (!pa || !pb) continue;
+      const r = _segDist(p, pa, pb);
+      const dd = r.d + (part === 'torso' ? 0.07 : 0); // spine is a fat centerline; limbs win ties
+      if (dd < best.d) best = { part, a, b, t: r.t, d: r.d };
+    }
+  }
+  return best;
+}
+function nearestSegPoint(actor, p) {
+  const ch = actor.ch;
+  if (!ch?.idx || !ch?.bones) return null;
+  let best = null;
+  for (const part in PART_SEGS) {
+    for (const [a, b] of PART_SEGS[part]) {
+      const pa = _boneW(ch, a), pb = _boneW(ch, b);
+      if (!pa || !pb) continue;
+      const r = _segDist(p, pa, pb);
+      if (!best || r.d < best.d) best = { part, a, b, t: r.t, d: r.d, point: pa.lerp(pb, r.t) };
+    }
+  }
+  return best;
+}
+function addWound(actor, part, bone, rate) {
+  const gore = actor.gore;
+  gore.wounds = gore.wounds || [];
+  if (gore.wounds.length > 10) gore.wounds.shift();
+  gore.wounds.push({ part, bone, rate, t: 0, clot: rate < 2.2 ? rand(14, 26) : rate < 4.5 ? rand(30, 60) : 1e9 });
+}
+function fractureLimb(actor, boneName, dir) {
+  const gore = actor.gore;
+  gore.fractures = gore.fractures || {};
+  if (!boneName || gore.fractures[boneName]) return;
+  let axis = new V3(rand(-1, 1), rand(-0.4, 0.4), rand(-1, 1));
+  if (dir) axis.cross(dir.clone().setY(0));
+  if (axis.lengthSq() < 0.05) axis.set(1, 0, 0);
+  axis.normalize();
+  gore.fractures[boneName] = new THREE.Quaternion().setFromAxisAngle(axis, rand(0.45, 0.9) * (Math.random() < 0.5 ? -1 : 1));
+}
+function crushLimb(actor, boneName) {
+  const gore = actor.gore;
+  gore.crush = gore.crush || {};
+  if (!boneName || gore.crush[boneName]) return;
+  gore.crush[boneName] = new V3(rand(1.15, 1.35), rand(0.85, 1), rand(0.55, 0.75));
+}
+// persistent deformation, re-applied after every animation update
+function applyDeform(actor, dt) {
+  const gore = actor.gore, ch = actor.ch;
+  if (!gore || !ch?.idx || !ch?.bones) return;
+  if (ch.rag && ch.rag.active) return; // physics owns the bones now
+  if (gore.fractures) for (const bone in gore.fractures) {
+    const bi = ch.idx[bone];
+    if (bi !== undefined) ch.bones[bi].quaternion.multiply(gore.fractures[bone]);
+  }
+  if (gore.crush) for (const bone in gore.crush) {
+    const bi = ch.idx[bone];
+    if (bi !== undefined) ch.bones[bi].scale.copy(gore.crush[bone]);
+  }
+  if (gore.squashT > 0) {
+    gore.squashT -= dt;
+    const si = ch.idx.Spine1;
+    if (si !== undefined && !(gore.crush && gore.crush.Spine1)) {
+      ch.bones[si].scale.y *= 1 - 0.1 * clamp(gore.squashT / 0.16, 0, 1);
+    }
+  }
+}
+function severLimb(actor, hitPoint, dir, partHint) {
   const ch = actor.ch;
   if (!ch?.idx || !ch?.bones) return false;
   actor.gore.severed = actor.gore.severed || new Set();
+  const segs = (partHint && PART_SEGS[partHint]) ? PART_SEGS[partHint].map(([a, b]) => [a, b, b]) : SEVER_SEGS;
   let best = null;
-  for (const [a, b, collapse] of SEVER_SEGS) {
+  for (const [a, b, collapse] of segs) {
     if (actor.gore.severed.has(collapse)) continue;
-    const ia = ch.idx[a], ib = ch.idx[b];
-    if (ia === undefined || ib === undefined) continue;
-    const pa = ch.bones[ia].getWorldPosition(new V3());
-    const pb = ch.bones[ib].getWorldPosition(new V3());
+    const pa = _boneW(ch, a), pb = _boneW(ch, b);
+    if (!pa || !pb) continue;
     const { d, t } = _segDist(hitPoint, pa, pb);
-    if (!best || d < best.d) best = { d, collapse, mid: pa.clone().lerp(pb, t) };
+    if (!best || d < best.d) best = { d, t, a, b, collapse, pa, pb };
   }
   if (!best) return false;
   const bi = ch.idx[best.collapse];
   if (bi === undefined) return false;
   ch.bones[bi].scale.setScalar(0.01);
   actor.gore.severed.add(best.collapse);
-  fx.gibs.limb(best.mid, dir);
-  fx.particles.burstBlood(best.mid, 22, 3.2, dir);
-  fx.blood.growPoolNear(best.mid, 0.09, 1.3);
+  // the piece that comes off: from the wound to the limb's end bone,
+  // landing as a grabbable physical prop
+  const side = best.collapse.startsWith('Left') ? 'Left' : 'Right';
+  const isLeg = /Leg|Foot/.test(best.collapse);
+  const endName = isLeg ? side + 'Foot' : side + 'Hand';
+  const cut = best.pa.clone().lerp(best.pb, best.t);
+  const endP = _boneW(ch, endName) || best.pb;
+  const segDir = endP.clone().sub(cut);
+  const len = clamp(segDir.length() + 0.05, 0.14, 0.95);
+  segDir.normalize();
+  const mid = cut.clone().addScaledVector(segDir, len * 0.4);
+  fx.gibs.bodyProp('limb', mid, dir, 2.8, { len, r: isLeg ? 0.062 : 0.046, alignDir: segDir });
+  fx.particles.burstBlood(cut, 26, 3.4, dir);
+  fx.blood.growPoolNear(cut, 0.1, 1.3);
+  if (!actor.gore.dead) {
+    const part = partHint || (side === 'Left' ? (isLeg ? 'legL' : 'armL') : (isLeg ? 'legR' : 'armR'));
+    addWound(actor, part, best.a, 8.5); // stump haemorrhage
+  }
   return true;
 }
 function severHead(actor, dir) {
@@ -653,6 +777,8 @@ function severHead(actor, dir) {
   const neck = ch.bonePos('Neck', new V3()); neck.y += 0.16;
   ch.bones[hi].scale.setScalar(0.01);
   actor.gore.headless = true;
+  const headPos = _boneW(ch, 'Head');
+  if (headPos) fx.gibs.bodyProp('head', headPos.clone().add(new V3(0, 0.02, 0)), dir, 3.0, {});
   fx.gibs.brain(neck, dir);
   fx.particles.burstBlood(neck, 30, 3.6, dir);
   fx.blood.pool(neck, 0.85);
@@ -660,22 +786,40 @@ function severHead(actor, dir) {
 }
 
 function damageNPC(actor, dmg, hitPoint, dir, opts = {}) {
-  if (!actor.gore || actor.gore.dead) {
-    // corpse hits still bleed and shed chunks
-    if (actor.gore) {
-      fx.particles.burstBlood(hitPoint, 6, 1.2, dir);
-      fx.gibs.burst(hitPoint, dir, 2.0, dmg > 40 ? 5 : 2);
-    }
+  const gore = actor.gore;
+  if (!gore) return;
+  if (!gore.parts) gore.parts = makeParts();
+  const info = partAtPoint(actor, hitPoint);
+  const part = opts.part || (opts.head ? 'head' : info.part);
+  if (!gore.parts[part]) gore.parts[part] = { hp: 80, max: 80 };
+  // snap the fx point onto the struck segment (saw / melee accuracy)
+  if (info.a && info.d < 0.6 && part !== 'head') {
+    const pa = _boneW(actor.ch, info.a), pb = _boneW(actor.ch, info.b);
+    if (pa && pb) hitPoint = pa.lerp(pb, info.t);
+  }
+  const partDmg = dmg * (part === 'head' ? 2.1 : part === 'torso' ? 1.15 : 1);
+  if (gore.dead) {
+    // corpses keep coming apart: parts break off, heads pop off
+    gore.parts[part].hp -= partDmg;
+    fx.particles.burstBlood(hitPoint, 6, 1.2, dir);
+    fx.gibs.burst(hitPoint, dir, dmg > 40 ? 2.6 : 1.8, dmg > 40 ? 5 : 2, dmg > 30);
+    if (part === 'head' && gore.parts.head.hp <= 0) severHead(actor, dir);
+    else if (LIMB_PARTS.includes(part) && gore.parts[part].hp <= 0) severLimb(actor, hitPoint, dir, part);
     return;
   }
-  const isHead = opts.head;
-  if (isHead) dmg *= 3;
-  actor.gore.hp -= dmg;
-  actor.gore.bleedT = Math.max(actor.gore.bleedT || 0, 3.5);
+  gore.hp -= dmg;
+  gore.parts[part].hp -= partDmg;
+  gore.squashT = Math.max(gore.squashT || 0, dmg >= 45 ? 0.16 : 0.08);
+  if (dmg >= 11) {
+    addWound(actor, part, part === 'head' ? 'Head' : part === 'torso' ? 'Spine1' : info.b,
+      clamp(dmg * 0.075, 0.9, 7.5));
+  }
+  if (LIMB_PARTS.includes(part)) {
+    if (dmg >= 28) fractureLimb(actor, info.b, dir);
+    if (dmg >= 48) crushLimb(actor, info.b);
+  }
   fx.particles.burstBlood(hitPoint, Math.min(64, 10 + dmg * 0.7), clamp(dmg * 0.07, 1.4, 4), dir);
-  // pieces fly off proportional to the wound: scratches shed a couple of
-  // flecks, heavy hits shower flesh, bone and fat
-  const killed = actor.gore.hp <= 0;
+  const killed = gore.hp <= 0;
   const chunkN = killed ? 14 : dmg >= 70 ? 11 : dmg >= 40 ? 8 : dmg >= 18 ? 4 : 2;
   fx.gibs.burst(hitPoint, dir, clamp(1.4 + dmg * 0.035, 1.6, 4.4), chunkN, dmg >= 40);
   fx.blood.growPoolNear(hitPoint, 0.05, 1.25);
@@ -689,24 +833,38 @@ function damageNPC(actor, dmg, hitPoint, dir, opts = {}) {
   if (opts.byPlayer) {
     try { actor.mind?.hurtByPlayer?.(); } catch (e) {}
   }
-  // nearby NPCs panic
   panicNearby(hitPoint, 6.5, 3, actor);
-  if (actor.gore.hp <= 0) {
-    // fatal wounds spill insides; headshots often take the head or a limb
-    fx.gibs.organs(hitPoint, dir, clamp(2.4 + dmg * 0.02, 2.6, 4));
-    if (isHead && Math.random() < 0.65) severHead(actor, dir);
-    else if (Math.random() < 0.85) severLimb(actor, hitPoint, dir);
-    killNPC(actor, dir, force);
-  } else if (dmg >= 85 || (dmg >= 55 && Math.random() < 0.4)) {
-    // surviving a heavy wound can still cost a limb
-    severLimb(actor, hitPoint, dir);
+  // destroyed parts have consequences
+  let cause = null;
+  if (part === 'head' && gore.parts.head.hp <= 0) { cause = 'headshot'; severHead(actor, dir); }
+  else if (part === 'torso' && gore.parts.torso.hp <= 0) cause = 'organs';
+  if (LIMB_PARTS.includes(part) && gore.parts[part].hp <= 0) {
+    severLimb(actor, hitPoint, dir, part);
+    if (part.startsWith('leg')) { try { ch._fall?.(dir.clone(), 0.9); } catch (e) {} }
+  } else if (opts.saw && LIMB_PARTS.includes(part) && Math.random() < 0.3) {
+    severLimb(actor, hitPoint, dir, part);
+  } else if (opts.slice && LIMB_PARTS.includes(part) && dmg >= 40 && Math.random() < 0.55) {
+    severLimb(actor, hitPoint, dir, part);
   }
-  else if (isHead) { try { actor.ch.setMood('scared', 1); } catch (e) {} }
+  if (cause === 'organs') {
+    fx.gibs.organs(hitPoint, dir, clamp(2.4 + dmg * 0.02, 2.6, 4));
+    fx.gibs.bodyProp('heart', hitPoint.clone(), dir, 3.2, {});
+    fx.gibs.bodyProp('gut', hitPoint.clone(), dir, 2.6, {});
+  }
+  if (gore.hp <= 0) {
+    if (!cause) cause = opts.explosion ? 'explosion' : 'wounds';
+    if (cause === 'wounds' && Math.random() < 0.4) severLimb(actor, hitPoint, dir);
+    killNPC(actor, dir, force, cause);
+  } else if (dmg >= 110 && LIMB_PARTS.includes(part)) {
+    severLimb(actor, hitPoint, dir, part);
+  }
+  if (part === 'head' && !gore.dead) { try { actor.ch.setMood('scared', 1); } catch (e) {} }
 }
 
-function killNPC(actor, dir, force = 2) {
+function killNPC(actor, dir, force = 2, cause = null) {
   if (!actor.gore || actor.gore.dead) return;
   actor.gore.dead = true; actor.gore.hp = 0;
+  actor.gore.cause = cause || 'wounds';
   actor.gore.bleedT = 8;
   const ch = actor.ch;
   try {
@@ -718,27 +876,71 @@ function killNPC(actor, dir, force = 2) {
   hitmark(true);
   if (serumActive('vamp')) healPlayer(18);
   if (serumActive('boom')) explodeAt(actor.group.position.clone().setY(1), 2.6, 26);
-  showHint('NPC ликвидирован');
+  showHint('NPC ликвидирован' + (CAUSE_TXT[actor.gore.cause] ? ' · ' + CAUSE_TXT[actor.gore.cause] : ''));
+}
+
+function killAnimal(av, cause) {
+  if (!av.gore || av.gore.dead) return;
+  av.gore.dead = true; av.gore.hp = 0; av.gore.cause = cause || 'wounds';
+  try { av.thinkT = 1e9; av.state = 'sleep'; } catch (e) {}
+  av.group.rotation.z = 1.45;
+  av.group.position.y = Math.max(0, (av.pos?.y || 0)) + 0.12;
+  const p = (av.pos || av.group.position).clone(); p.y += (av.entry?.height || 1) * 0.5;
+  fx.gibs.organs(p, new V3(rand(-1, 1), 0.4, rand(-1, 1)).normalize(), 3.0);
+  fx.blood.pool(av.pos || av.group.position, 0.7);
+  hitmark(true);
+  if (serumActive('vamp')) healPlayer(14);
 }
 
 function damageAnimal(av, dmg, hitPoint, dir) {
-  if (!av.gore || av.gore.dead) return;
+  if (!av.gore) return;
+  if (av.gore.dead) { fx.gibs.burst(hitPoint, dir, 1.8, 2); return; }
   av.gore.hp -= dmg;
+  if (dmg >= 11) addWound(av, 'body', null, clamp(dmg * 0.06, 0.8, 6));
   fx.particles.burstBlood(hitPoint, 16, 2.4, dir);
   fx.gibs.burst(hitPoint, dir, clamp(1.6 + dmg * 0.03, 1.8, 4), av.gore.hp <= 0 ? 12 : 5, dmg > 30);
   fx.blood.growPoolNear(hitPoint, 0.06, 1.1);
   fx.sfx.splatHit();
   try { av.poke && av.poke(hitPoint.clone().sub(dir.clone().multiplyScalar(2))); } catch (e) {}
   panicNearby(hitPoint, 7, 4);
-  if (av.gore.hp <= 0) {
-    av.gore.dead = true;
-    try { av.thinkT = 1e9; av.state = 'sleep'; } catch (e) {}
-    av.group.rotation.z = 1.45;
-    av.group.position.y = Math.max(0, (av.pos?.y || 0)) + 0.12;
-    fx.gibs.organs(hitPoint, dir, 3.0);
-    fx.blood.pool(av.pos || av.group.position, 0.7);
-    hitmark(true);
-    if (serumActive('vamp')) healPlayer(14);
+  if (av.gore.hp <= 0) killAnimal(av, 'wounds');
+}
+
+// bleeding wounds: steady blood loss, pools growing under the victim and
+// death by exsanguination when the blood runs out
+function tickWounds(a, dt) {
+  const gore = a.gore;
+  const isAnimal = a.kind === 'animal';
+  let drain = 0;
+  for (let i = gore.wounds.length - 1; i >= 0; i--) {
+    const w = gore.wounds[i];
+    w.t += dt;
+    if (w.t > w.clot) { gore.wounds.splice(i, 1); continue; }
+    const rate = w.rate * (1 - 0.55 * clamp(w.t / w.clot, 0, 1));
+    drain += rate;
+    gore._bleedAcc = (gore._bleedAcc || 0) + rate * dt;
+    if (gore._bleedAcc >= 1) {
+      gore._bleedAcc -= 1;
+      let p;
+      if (isAnimal || !w.bone || !a.ch?.bonePos) {
+        p = (a.pos || a.group.position).clone();
+        p.y += (a.entry?.height || 1) * 0.55;
+      } else {
+        p = a.ch.bonePos(w.bone, new V3());
+      }
+      fx.particles.burstBlood(p, 2, 0.55);
+    }
+  }
+  if (drain <= 0) return;
+  gore.bloodLoss = clamp((gore.bloodLoss || 0) + drain * dt, 0, 100);
+  gore.hp -= drain * dt * 0.55;
+  gore.bleedT = Math.max(gore.bleedT || 0, 1);
+  if (Math.random() < dt * 2) fx.blood.growPoolNear(a.group.position, drain * dt * 0.035, 1.25);
+  if (drain > 3 && !isAnimal) { try { a.mind?.panic?.(a.group.position, 1.2); } catch (e) {} }
+  if (gore.bloodLoss >= 100 || gore.hp <= 0) {
+    const cause = gore.bloodLoss >= 100 ? 'bleedout' : 'wounds';
+    if (isAnimal) killAnimal(a, cause);
+    else killNPC(a, new V3(rand(-1, 1), 0, rand(-1, 1)).normalize(), 1, cause);
   }
 }
 
@@ -765,7 +967,7 @@ function explodeAt(p, radius = 4.6, dmg = 90) {
     const fall = clamp(1 - d / (radius + 1), 0.15, 1);
     const dir = ap.clone().sub(p); dir.y += 0.7; dir.normalize();
     if (a.kind === 'human') {
-      damageNPC(a, dmg * fall, ap.clone().setY(p.y + 1), dir, { force: 3.2 * fall + 0.6, byPlayer: true, silent: true });
+      damageNPC(a, dmg * fall, ap.clone().setY(p.y + 1), dir, { force: 3.2 * fall + 0.6, byPlayer: true, silent: true, explosion: true });
       if (a.ch.rag?.active) a.ch.rag.push(ap, dir, 2.2 * fall);
     } else if (a.kind === 'animal') {
       damageAnimal(a, dmg * fall, ap, dir);
@@ -834,7 +1036,7 @@ function switchWeapon(i, silent = false) {
   G.weaponIdx = ((i % WEAPON_DEFS.length) + WEAPON_DEFS.length) % WEAPON_DEFS.length;
   ensureWeaponVisible();
   if (G.grab) releaseGrab(false);
-  G.swingT = -1;
+  G.swingT = -1; G._sawAcc = 0;
   document.querySelectorAll('.wslot').forEach((el, k) => el.classList.toggle('on', k === G.weaponIdx));
   $('#portalBtns').classList.toggle('on', coarse && curDef().id === 'portal');
   if (!silent) { fx.sfx.init(); fx.sfx.click(); }
@@ -907,6 +1109,7 @@ function placeWeapon(dt) {
     q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-dip, 0, 0.25 * dip)));
   }
   g.quaternion.copy(q);
+  if (def.saw && g.userData.disc) g.userData.disc.rotation.x += dt * (G.firing ? 44 : 9);
   g.updateMatrixWorld(true);
   // hands IK
   const ch = player.ch;
@@ -985,7 +1188,7 @@ function fireOnce() {
 
 function meleeSwing() {
   const def = curDef();
-  if (def.kind !== 'melee' || G.swingT >= 0) return;
+  if (def.kind !== 'melee' || def.saw || G.swingT >= 0) return;
   G.swingT = 0; G.swingHitDone = false;
   fx.sfx.swing();
 }
@@ -1005,10 +1208,13 @@ function meleeStrikeCheck() {
     const dmg = def.dmg * mod('meleeDmg') * rand(0.9, 1.15);
     const dir = _fwd.clone(); dir.y += 0.15; dir.normalize();
     if (actor.kind === 'human') {
-      const head = Math.abs(hitP.y - (camera.position.y - 0.2)) < 0.3 && Math.random() < 0.35;
-      damageNPC(actor, dmg, hitP, dir, { head, force: (def.knock * mod('knock')) / 4 + 0.8, byPlayer: true });
+      const aimP = ro.clone().addScaledVector(_fwd, Math.max(0.3, d));
+      const ns = nearestSegPoint(actor, aimP);
+      const useP = (ns && ns.d < 0.9) ? ns.point : hitP;
+      const head = ns?.part === 'head' || (Math.abs(hitP.y - (camera.position.y - 0.2)) < 0.3 && Math.random() < 0.35);
+      damageNPC(actor, dmg, useP, dir, { head, slice: !!def.bleed, part: ns?.part, force: (def.knock * mod('knock')) / 4 + 0.8, byPlayer: true });
       fx.sfx.thwack(clamp(def.knock / 7, 0.7, 1.8));
-      if (def.bleed) fx.particles.burstBlood(hitP, 30, 3.2, dir);
+      if (def.bleed) fx.particles.burstBlood(useP, 30, 3.2, dir);
       if (def.knock >= 12 && !actor.gore?.dead) {
         try { actor.ch._fall?.(dir.clone(), 1.8 * mod('knock')); } catch (e) {}
       }
@@ -1037,6 +1243,46 @@ function meleeStrikeCheck() {
   if (hitAny) { G.shake = Math.max(G.shake, 0.22); }
 }
 
+// buzzsaw: continuous contact cutting — drains the struck part's HP fast,
+// sprays blood and sparks, and frequently takes the limb clean off
+function sawTick(dt) {
+  const def = curDef();
+  G._sawAcc = (G._sawAcc || 0) + dt;
+  G._sawSfxT = (G._sawSfxT || 0) - dt;
+  if (G._sawSfxT <= 0) { G._sawSfxT = 0.11; fx.sfx.sawBuzz(); }
+  camera.getWorldDirection(_fwd);
+  const range = def.range * mod('giant');
+  const fwdFlat = _fwd.clone().setY(0).normalize();
+  let target = null, bd = 1e9;
+  for (const a of G.world.actors) {
+    const p = a.pos || a.group.position;
+    const d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
+    if (d > range + 0.45) continue;
+    const to = _tv.copy(p).sub(camera.position).setY(0);
+    if (to.lengthSq() < 1e-6 || to.normalize().dot(fwdFlat) < 0.3) continue;
+    if (d < bd) { bd = d; target = a; }
+  }
+  if (!target) return;
+  const blade = camera.position.clone().addScaledVector(_fwd, Math.max(0.5, bd));
+  blade.y -= 0.18;
+  if (G._sawAcc >= 0.11) {
+    G._sawAcc = 0;
+    const dir = _fwd.clone();
+    const dmg = rand(10, 16) * mod('meleeDmg');
+    if (target.kind === 'human') {
+      const ns = nearestSegPoint(target, blade);
+      const hitP = (ns && ns.d < 1.2) ? ns.point : blade;
+      damageNPC(target, dmg, hitP, dir, { byPlayer: true, force: 0.45, saw: true, part: ns?.part });
+      fx.particles.burstSparks(hitP, 4, 2);
+      fx.particles.burstBlood(hitP, 5, 1.6, dir);
+    } else {
+      damageAnimal(target, dmg, blade, dir);
+      fx.particles.burstSparks(blade, 4, 2);
+    }
+    G.shake = Math.max(G.shake, 0.12);
+  }
+}
+
 // ---------------- portal gun ----------------
 function portalAim() {
   const ro = camera.position.clone();
@@ -1056,6 +1302,11 @@ function portalAim() {
       const t = raySegment(ro, _rd, bot, top, Math.max(0.5, (a.radius || 0.4) + 0.15));
       if (t < grabT && t <= grabRange) { grabT = t; grabTarget = { kind: 'animal', actor: a }; }
     }
+  }
+  // severed limbs / heads / organs are grabbable props too
+  for (const pr of fx.gibs.props) {
+    const t = raySphere(ro, _rd, pr.group.position, (pr.size || 0.14) + 0.17);
+    if (t < grabT && t <= grabRange) { grabT = t; grabTarget = { kind: 'gib', prop: pr }; }
   }
   // map hit for spawn point
   let mapHit = null;
@@ -1098,6 +1349,14 @@ function portalAction(down) {
   }
 }
 function startGrab(target) {
+  if (target.kind === 'gib') {
+    const pr = target.prop;
+    pr.settled = false;
+    if (pr.body) pr.body.wakeUp();
+    fx.sfx.grabStart(); fx.sfx.setHum(true);
+    G.grab = { target, prev: pr.group.position.clone(), vel: new V3() };
+    return;
+  }
   const a = target.actor;
   a.gore = a.gore || {};
   a.gore.grabbed = true;
@@ -1120,6 +1379,16 @@ function startGrab(target) {
 function releaseGrab(throwIt = true) {
   if (!G.grab) return;
   const { target, vel } = G.grab;
+  if (target.kind === 'gib') {
+    // the physics body keeps its velocity: flick the wrist and it flies
+    if (target.prop.body) target.prop.body.wakeUp();
+    else target.prop.vel.copy(vel);
+    target.prop.settled = false;
+    G.grab = null;
+    G.beamMesh.visible = false; G.beamCore.visible = false;
+    fx.sfx.grabRelease(); fx.sfx.setHum(false);
+    return;
+  }
   const a = target.actor;
   a.gore.grabbed = false;
   a.thinkT = 0;
@@ -1143,6 +1412,16 @@ function releaseGrab(throwIt = true) {
   fx.sfx.grabRelease(); fx.sfx.setHum(false);
 }
 function deleteTarget(target) {
+  if (target.kind === 'gib') {
+    const p = target.prop.group.position.clone();
+    fx.particles.portalPuff(p, 0xff4b6b);
+    fx.particles.burstDebris(p, 0x8a5cff, 18, 2.4);
+    fx.sfx.zapDelete();
+    fx.gibs.removeProp(target.prop);
+    if (G.grab?.target === target) { G.grab = null; G.beamMesh.visible = false; G.beamCore.visible = false; fx.sfx.setHum(false); }
+    showHint('Удалено');
+    return;
+  }
   const a = target.actor;
   const p = (a.pos || a.group.position).clone(); p.y += 0.9;
   fx.particles.portalPuff(p, 0xff4b6b);
@@ -1180,6 +1459,25 @@ function updateGrab(dt) {
   const dist = clamp(3.2, 1.2, 13 * mod('range'));
   const target = camera.position.clone().addScaledVector(_rd, dist);
   target.y = Math.max(0.55, target.y);
+  if (G.grab.target.kind === 'gib') {
+    const pr = G.grab.target.prop;
+    const cur = pr.group.position.clone();
+    if (pr.body) {
+      let vx = (target.x - cur.x) * 9, vy = (target.y - cur.y) * 9, vz = (target.z - cur.z) * 9;
+      const sp = Math.hypot(vx, vy, vz);
+      if (sp > 15) { const cl = 15 / sp; vx *= cl; vy *= cl; vz *= cl; }
+      pr.body.velocity.set(vx, vy, vz);
+      pr.body.angularVelocity.scale(0.7, pr.body.angularVelocity);
+      pr.body.wakeUp();
+      G.grab.vel.set(vx, vy, vz);
+    } else {
+      pr.group.position.lerp(target, clamp(dt * 9, 0, 1));
+      G.grab.vel.copy(target).sub(cur).divideScalar(Math.max(dt, 0.001));
+    }
+    G.grab.prev.copy(pr.group.position);
+    fireBeamTo(pr.group.position.clone(), 0.1);
+    return;
+  }
   const cur = (a.pos || a.group.position).clone();
   const delta = target.clone().sub(cur).multiplyScalar(clamp(dt * 7, 0, 1));
   const newPos = cur.clone().add(delta);
@@ -1423,9 +1721,13 @@ const joyVec = { x: 0, y: 0 };
 // ---------------- NPC tick (aggressor strikes, bleeding) ----------------
 function tickNPCs(dt) {
   for (const a of [...G.world.actors]) {
-    if (a.kind !== 'human') continue;
     const gore = a.gore;
     if (!gore) continue;
+    if (a.kind === 'animal') {
+      if (!gore.dead && gore.wounds?.length) tickWounds(a, dt);
+      continue;
+    }
+    if (a.kind !== 'human') continue;
     if (gore.dead) {
       a._punch = null;
       if (gore.bleedT > 0) {
@@ -1438,15 +1740,10 @@ function tickNPCs(dt) {
       }
       continue;
     }
-    // bleeding wounds
-    if (gore.bleedT > 0) {
-      gore.bleedT -= dt;
-      if (Math.random() < dt * 6) {
-        const p = a.group.position.clone(); p.y += rand(0.7, 1.3);
-        fx.particles.burstBlood(p, 2, 0.6);
-        fx.blood.growPoolNear(a.group.position, 0.012, 0.9);
-      }
-    }
+    // open wounds bleed continuously; enough blood loss is fatal
+    if (gore.wounds?.length) tickWounds(a, dt);
+    if (gore.dead) continue; // bled out just now
+    applyDeform(a, dt);
     // grabbed by portal: world brain frozen (thinkT huge), skip strike
     if (gore.grabbed) continue;
     // aggressor / angered strikes
@@ -1589,7 +1886,7 @@ function loop() {
   if (G.firing && !G.dead) {
     if (def.id === 'portal') { /* handled on down + hold grab in updateGrab; repeat spawn on hold */ if (!G.grab) portalAction(true); }
     else if (def.kind === 'gun') { if (def.auto || !G._semiLocked) { fireOnce(); if (!def.auto) G._semiLocked = true; } }
-    else if (def.kind === 'melee') meleeSwing();
+    else if (def.kind === 'melee') { if (def.saw) sawTick(dt); else meleeSwing(); }
   }
   // particles mostly real-time; slow-mo drags them a little for feel
   fx.particles.update(dt * (0.45 + 0.55 * mod('timeScale')));
@@ -1696,7 +1993,7 @@ function bindInput() {
     if (k === ' ') G.keys.jump = true;
     if (k === 'shift') G.keys.shift = true;
     if (!G.playing) return;
-    if (k >= '1' && k <= '8') switchWeapon(+k - 1);
+    if (k >= '1' && k <= '9') switchWeapon(+k - 1);
     else if (k === 'r') startReload();
     else if (k === 'tab') { e.preventDefault(); toggleMenu(); }
     else if (k === 'escape') { /* pointer lock handles */ }
@@ -1992,6 +2289,9 @@ function respawn() {
 // ---------------- debug API (for headless diagnostics) ----------------
 const api = {
   THREE, scene, camera, renderer,
+  get fx() { return fx; },
+  damageNPC: (actor, dmg, p, d, o) => damageNPC(actor, dmg, p, d, o || {}),
+  gibStats: () => fx.gibs.stats(),
   get G() { return G; },
   get world() { return G.world; },
   get lib() { return G.lib; },

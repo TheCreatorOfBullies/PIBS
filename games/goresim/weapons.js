@@ -11,6 +11,7 @@ export const WEAPON_DEFS = [
   { id: 'bat', name: 'Бита', short: 'БИТА', icon: 'club', kind: 'melee', dmg: 55, range: 2.0, swing: 380, knock: 9, icon2: 'hammer' },
   { id: 'katana', name: 'Катана', short: 'КАТАНА', icon: 'sword', kind: 'melee', dmg: 85, range: 2.3, swing: 260, knock: 4, bleed: true },
   { id: 'sledge', name: 'Кувалда', short: 'КУВАЛДА', icon: 'hammer', kind: 'melee', dmg: 120, range: 2.1, swing: 520, knock: 16 },
+  { id: 'saw', name: 'Циркулярная пила', short: 'ПИЛА', icon: 'disc-3', kind: 'melee', saw: true, dmg: 95, range: 1.75, swing: 0, knock: 2 },
 ];
 
 const M = {
@@ -252,9 +253,39 @@ function buildSledge() {
   return finish(g, new THREE.Vector3(0, 0, 0.81), null, new THREE.Vector3(0, 0, -0.12));
 }
 
+function buildSaw() {
+  const g = new THREE.Group();
+  // motor housing + rear handle
+  g.add(box(0.055, 0.09, 0.2, M.gunmetal2, 0, 0.01, -0.1));
+  g.add(box(0.045, 0.05, 0.1, M.polymer, 0, -0.055, -0.13, 0.15));
+  g.add(box(0.02, 0.03, 0.06, M.redDot, 0.032, 0.03, -0.16));            // power switch hint
+  g.add(cyl(0.02, 0.02, 0.05, M.darkSteel, 0, 0.045, -0.2, Math.PI / 2)); // rear cap
+  // front handle bar toward the disc
+  g.add(box(0.025, 0.03, 0.16, M.polymer, 0, -0.01, 0.06));
+  g.add(box(0.07, 0.025, 0.03, M.rubber, 0, -0.01, 0.13));               // front grip bar
+  // safety guard over the top half of the blade
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.014, 8, 22, Math.PI * 0.95), M.brass);
+  guard.position.set(0, 0.02, 0.3); guard.rotation.set(0, Math.PI / 2, 0.1);
+  guard.castShadow = true; g.add(guard);
+  // spinning disc (teeth around the rim), axis = weapon-local X
+  const disc = new THREE.Group();
+  disc.position.set(0, 0.02, 0.3);
+  const blade = cyl(0.115, 0.115, 0.007, M.steel, 0, 0, 0, 0, 0, Math.PI / 2, 28);
+  disc.add(blade);
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const tooth = box(0.009, 0.02, 0.016, M.darkSteel, 0, Math.cos(a) * 0.12, Math.sin(a) * 0.12, -a, 0, 0);
+    disc.add(tooth);
+  }
+  disc.add(cyl(0.028, 0.028, 0.02, M.brass, 0, 0, 0, 0, 0, Math.PI / 2));
+  g.add(disc);
+  g.userData.disc = disc;
+  return finish(g, new THREE.Vector3(0, 0.02, 0.42), null, new THREE.Vector3(0, -0.05, -0.12));
+}
+
 const BUILDERS = {
   portal: buildPortalGun, pistol: buildPistol, rifle: buildRifle, shotgun: buildShotgun,
-  smg: buildSmg, bat: buildBat, katana: buildKatana, sledge: buildSledge,
+  smg: buildSmg, bat: buildBat, katana: buildKatana, sledge: buildSledge, saw: buildSaw,
 };
 
 export function buildAllWeapons() {

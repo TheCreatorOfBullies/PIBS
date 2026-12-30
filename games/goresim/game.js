@@ -10,7 +10,7 @@ import { ANIMALS, animalById } from '../../PIBSlibs/PIBSanmls/catalog.js';
 import { GoreMind, CHAR_TYPES } from './ai.js';
 import { WEAPON_DEFS, buildAllWeapons } from './weapons.js';
 import { buildLab, buildWarehouse, makeBarrel, makeCrate, PROP_RADIUS } from './maps.js';
-import { Particles, BloodField, Tracers, ScreenBlood, Sfx } from './fx.js';
+import { Particles, BloodField, Tracers, ScreenBlood, Sfx, Gibs } from './fx.js';
 
 const { Character } = HL;
 const $ = (s, e = document) => e.querySelector(s);
@@ -42,6 +42,7 @@ const camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.03, 1
 const fx = {
   particles: new Particles(scene, coarse ? 3500 : 6000),
   blood: new BloodField(scene),
+  gibs: new Gibs(scene, coarse ? 80 : 130),
   tracers: new Tracers(scene),
   screenBlood: new ScreenBlood($('#bloodCanvas')),
   sfx: new Sfx(),
@@ -170,6 +171,51 @@ function disableCloth(ch) {
   } catch (e) { /* best effort */ }
 }
 
+// First-person body clipping: discard player-body fragments above a slanted
+// waist plane in player-local space. The plane rises toward the front and
+// toward the sides, so the torso/head (center, high) vanish while legs
+// (low) and arms reaching forward/sideways to the weapon survive.
+const FP_U = {
+  uFpPos: { value: new V3() },
+  uFpFwd: { value: new V3(0, 0, 1) },
+  uFpRight: { value: new V3(1, 0, 0) },
+  uFpH: { value: 0.86 },
+};
+function applyFpClip(ch) {
+  const mats = new Set();
+  ch.group.traverse(o => {
+    if (o.isMesh) for (const m of [].concat(o.material || [])) if (m) mats.add(m);
+  });
+  for (const m of mats) {
+    if (m.userData.__fpClip) continue;
+    m.userData.__fpClip = 1;
+    const prev = m.onBeforeCompile;
+    m.onBeforeCompile = shader => {
+      if (prev) { try { prev.call(m, shader); } catch (e) {} }
+      Object.assign(shader.uniforms, FP_U);
+      shader.vertexShader = 'varying vec3 vFpWorld;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\n vFpWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = ('varying vec3 vFpWorld;\nuniform vec3 uFpPos;\nuniform vec3 uFpFwd;\nuniform vec3 uFpRight;\nuniform float uFpH;\n'
+        + shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+          `#include <clipping_planes_fragment>
+          { vec3 fpRel = vFpWorld - uFpPos;
+            float fpLim = uFpH + 0.8 * dot(fpRel, uFpFwd) + 2.3 * abs(dot(fpRel, uFpRight));
+            if (fpRel.y > fpLim) discard; }`));
+    };
+    const prevKey = m.customProgramCacheKey ? m.customProgramCacheKey() : '';
+    m.customProgramCacheKey = () => 'fpclip1|' + prevKey;
+    m.needsUpdate = true;
+  }
+}
+function updateFpClip() {
+  if (!player) return;
+  FP_U.uFpPos.value.copy(player.ch.group.position);
+  FP_U.uFpFwd.value.set(Math.sin(G.yaw), 0, Math.cos(G.yaw));
+  FP_U.uFpRight.value.set(-Math.cos(G.yaw), 0, Math.sin(G.yaw));
+  FP_U.uFpH.value = 0.86 * mod('giant');
+}
+
 async function spawnPlayerBody() {
   // The library adds the group to the scene before the skeleton is bound; keep
   // it hidden until spawn finishes so the renderer never sees an unbound mesh.
@@ -196,6 +242,10 @@ async function spawnPlayerBody() {
     const hi = ch.idx.Head;
     if (hi !== undefined) ch.bones[hi].scale.setScalar(0.0001);
   } catch (e) { console.warn('head hide', e); }
+  // first person shows legs + arms only: fragment-shader clipping (see
+  // applyFpClip) discards the torso/head above the waist while keeping
+  // arms/hands that reach forward or sideways to the weapon
+  try { applyFpClip(ch); } catch (e) { console.warn('fp clip', e); }
   ch.group.visible = true;
   player = { ch, group: ch.group };
   // preload locomotion clips
@@ -369,7 +419,15 @@ async function spawnNPC(sex, charType, pos) {
   const pendingGroup = scene.children.find(c => !beforeChildren.has(c));
   if (pendingGroup) pendingGroup.visible = false;
   let actor;
-  try { actor = await spawned; } finally { if (pendingGroup) pendingGroup.visible = true; }
+  try { actor = await spawned; } catch (e) { if (pendingGroup) pendingGroup.visible = true; throw e; }
+  // Stay hidden and frozen until the hairstyle/underwear rebuild finishes:
+  // the world pushes the actor into its actor list right away, and without
+  // this the player sees (and can hit) the half-dressed fresh spawn.
+  actor.group.visible = false;
+  actor.group.position.set(pos.x, 0, pos.z);
+  actor.pos = actor.group.position;
+  actor.intent = { mode: 'idle', clip: 'idle' };
+  actor.thinkT = 1e9;
   try {
     const st = actor.ch.toJSON();
     st.hair = randomHairId(sex);
@@ -383,8 +441,27 @@ async function spawnNPC(sex, charType, pos) {
     // second commit pass: guarantees wear meshes synced to the new state
     try { await actor.ch.commit(); } catch (e) {}
     disableCloth(actor.ch);
+    // safety net: if the underwear mesh failed to sync, rebuild once more
+    // rather than letting a naked NPC walk around
+    const hasUw = () => [...(actor.ch.avatar?.proxies?.keys() || [])].some(k => String(k).startsWith('x:uw'));
+    if (!hasUw()) {
+      try {
+        const st2 = actor.ch.toJSON();
+        st2.wear.uw = pickUnderwear(sex);
+        st2.wear.top = null; st2.wear.bottom = null; st2.wear.shoes2 = null; st2.wear.legwear = null;
+        await actor.ch.loadState(st2);
+        await actor.ch.commit();
+        disableCloth(actor.ch);
+      } catch (e) { console.warn('npc uw retry', e); }
+    }
     G.world._humanClip(actor, 'idle');
   } catch (e) { console.warn('npc dress', e); }
+  // reveal only now: dressed, at the spawn point, brain unfrozen
+  actor.group.position.set(pos.x, 0, pos.z);
+  actor.pos = actor.group.position;
+  actor.intent = null;
+  actor.thinkT = 0;
+  actor.group.visible = true;
   actor.gore = { hp: 100, charType, dead: false, bleedT: 0, grabbed: false, hitFlash: 0 };
   actor.mind = new GoreMind(charType, actor, mindCtx);
   if (charType === 'doll') { try { actor.ch.speed = 0; } catch (e) {} }
@@ -529,10 +606,66 @@ function raycastWorld(ro, rd, maxDist = 60) {
 }
 
 // ---------------- combat ----------------
+// Visible severe damage: collapsing the distal bone of the hit limb hides
+// everything past the wound (forearm+hand, shin+foot, whole arm/leg). The
+// severed part itself lands on the floor as a gib.
+const SEVER_SEGS = [
+  ['LeftArm', 'LeftForeArm', 'LeftForeArm'], ['LeftForeArm', 'LeftHand', 'LeftHand'],
+  ['RightArm', 'RightForeArm', 'RightForeArm'], ['RightForeArm', 'RightHand', 'RightHand'],
+  ['LeftUpLeg', 'LeftLeg', 'LeftLeg'], ['LeftLeg', 'LeftFoot', 'LeftFoot'],
+  ['RightUpLeg', 'RightLeg', 'RightLeg'], ['RightLeg', 'RightFoot', 'RightFoot'],
+];
+function _segDist(p, a, b) {
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+  const t = clamp(((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / Math.max(1e-6, abx * abx + aby * aby + abz * abz), 0, 1);
+  const dx = p.x - (a.x + abx * t), dy = p.y - (a.y + aby * t), dz = p.z - (a.z + abz * t);
+  return { d: Math.hypot(dx, dy, dz), t };
+}
+function severLimb(actor, hitPoint, dir) {
+  const ch = actor.ch;
+  if (!ch?.idx || !ch?.bones) return false;
+  actor.gore.severed = actor.gore.severed || new Set();
+  let best = null;
+  for (const [a, b, collapse] of SEVER_SEGS) {
+    if (actor.gore.severed.has(collapse)) continue;
+    const ia = ch.idx[a], ib = ch.idx[b];
+    if (ia === undefined || ib === undefined) continue;
+    const pa = ch.bones[ia].getWorldPosition(new V3());
+    const pb = ch.bones[ib].getWorldPosition(new V3());
+    const { d, t } = _segDist(hitPoint, pa, pb);
+    if (!best || d < best.d) best = { d, collapse, mid: pa.clone().lerp(pb, t) };
+  }
+  if (!best) return false;
+  const bi = ch.idx[best.collapse];
+  if (bi === undefined) return false;
+  ch.bones[bi].scale.setScalar(0.01);
+  actor.gore.severed.add(best.collapse);
+  fx.gibs.limb(best.mid, dir);
+  fx.particles.burstBlood(best.mid, 22, 3.2, dir);
+  fx.blood.growPoolNear(best.mid, 0.09, 1.3);
+  return true;
+}
+function severHead(actor, dir) {
+  const ch = actor.ch;
+  if (!ch?.idx || actor.gore.headless) return false;
+  const hi = ch.idx.Head;
+  if (hi === undefined) return false;
+  const neck = ch.bonePos('Neck', new V3()); neck.y += 0.16;
+  ch.bones[hi].scale.setScalar(0.01);
+  actor.gore.headless = true;
+  fx.gibs.brain(neck, dir);
+  fx.particles.burstBlood(neck, 30, 3.6, dir);
+  fx.blood.pool(neck, 0.85);
+  return true;
+}
+
 function damageNPC(actor, dmg, hitPoint, dir, opts = {}) {
   if (!actor.gore || actor.gore.dead) {
-    // corpse hits still bleed a bit
-    if (actor.gore) fx.particles.burstBlood(hitPoint, 6, 1.2, dir);
+    // corpse hits still bleed and shed chunks
+    if (actor.gore) {
+      fx.particles.burstBlood(hitPoint, 6, 1.2, dir);
+      fx.gibs.burst(hitPoint, dir, 2.0, dmg > 40 ? 5 : 2);
+    }
     return;
   }
   const isHead = opts.head;
@@ -540,6 +673,11 @@ function damageNPC(actor, dmg, hitPoint, dir, opts = {}) {
   actor.gore.hp -= dmg;
   actor.gore.bleedT = Math.max(actor.gore.bleedT || 0, 3.5);
   fx.particles.burstBlood(hitPoint, Math.min(64, 10 + dmg * 0.7), clamp(dmg * 0.07, 1.4, 4), dir);
+  // pieces fly off proportional to the wound: scratches shed a couple of
+  // flecks, heavy hits shower flesh, bone and fat
+  const killed = actor.gore.hp <= 0;
+  const chunkN = killed ? 14 : dmg >= 70 ? 11 : dmg >= 40 ? 8 : dmg >= 18 ? 4 : 2;
+  fx.gibs.burst(hitPoint, dir, clamp(1.4 + dmg * 0.035, 1.6, 4.4), chunkN, dmg >= 40);
   fx.blood.growPoolNear(hitPoint, 0.05, 1.25);
   const ch = actor.ch;
   const force = opts.force ?? 1.2;
@@ -553,7 +691,16 @@ function damageNPC(actor, dmg, hitPoint, dir, opts = {}) {
   }
   // nearby NPCs panic
   panicNearby(hitPoint, 6.5, 3, actor);
-  if (actor.gore.hp <= 0) killNPC(actor, dir, force);
+  if (actor.gore.hp <= 0) {
+    // fatal wounds spill insides; headshots often take the head or a limb
+    fx.gibs.organs(hitPoint, dir, clamp(2.4 + dmg * 0.02, 2.6, 4));
+    if (isHead && Math.random() < 0.65) severHead(actor, dir);
+    else if (Math.random() < 0.85) severLimb(actor, hitPoint, dir);
+    killNPC(actor, dir, force);
+  } else if (dmg >= 85 || (dmg >= 55 && Math.random() < 0.4)) {
+    // surviving a heavy wound can still cost a limb
+    severLimb(actor, hitPoint, dir);
+  }
   else if (isHead) { try { actor.ch.setMood('scared', 1); } catch (e) {} }
 }
 
@@ -578,6 +725,7 @@ function damageAnimal(av, dmg, hitPoint, dir) {
   if (!av.gore || av.gore.dead) return;
   av.gore.hp -= dmg;
   fx.particles.burstBlood(hitPoint, 16, 2.4, dir);
+  fx.gibs.burst(hitPoint, dir, clamp(1.6 + dmg * 0.03, 1.8, 4), av.gore.hp <= 0 ? 12 : 5, dmg > 30);
   fx.blood.growPoolNear(hitPoint, 0.06, 1.1);
   fx.sfx.splatHit();
   try { av.poke && av.poke(hitPoint.clone().sub(dir.clone().multiplyScalar(2))); } catch (e) {}
@@ -587,6 +735,7 @@ function damageAnimal(av, dmg, hitPoint, dir) {
     try { av.thinkT = 1e9; av.state = 'sleep'; } catch (e) {}
     av.group.rotation.z = 1.45;
     av.group.position.y = Math.max(0, (av.pos?.y || 0)) + 0.12;
+    fx.gibs.organs(hitPoint, dir, 3.0);
     fx.blood.pool(av.pos || av.group.position, 0.7);
     hitmark(true);
     if (serumActive('vamp')) healPlayer(14);
@@ -1278,6 +1427,7 @@ function tickNPCs(dt) {
     const gore = a.gore;
     if (!gore) continue;
     if (gore.dead) {
+      a._punch = null;
       if (gore.bleedT > 0) {
         gore.bleedT -= dt;
         fx.blood.growPoolNear(a.group.position, dt * 0.05, 1.3);
@@ -1306,33 +1456,54 @@ function tickNPCs(dt) {
       try { G.world._endSocial?.(a); } catch (e) {}
       a.actT = 0; a.intent = null; a.thinkT = 0;
     }
-    if (mind && mind.striking && mind.strikeCd <= 0) {
+    // start a visible punch: library boxing pose (jab/cross cycle) + body
+    // lunge toward the victim; the damage lands at the extension moment
+    if (mind && mind.striking && mind.strikeCd <= 0 && !a._punch) {
       mind.strikeCd = 0.95;
       const p = a.group.position.clone();
-      G.world._humanClip?.(a, 'gesture2');
-      a.actT = 0.42;
       const targetsPlayer = mind.strikeTargetKind !== 'human';
-      if (targetsPlayer && !G.dead && G.playing) {
-        const d = Math.hypot(camera.position.x - p.x, camera.position.z - p.z);
-        if (d < 1.9) {
-          damagePlayer(Math.round(rand(7, 14)));
-          fx.sfx.thwack(0.7);
-        }
-      } else {
-        // hit nearest other human
-        let best = null, bd = 1.9;
+      let victim = null;
+      if (!targetsPlayer) {
+        let bd = 1.9;
         for (const o of G.world.actors) {
           if (o.kind !== 'human' || o === a || o.gore?.dead) continue;
           const d = o.group.position.distanceTo(p);
-          if (d < bd) { bd = d; best = o; }
+          if (d < bd) { bd = d; victim = o; }
         }
-        if (best) {
-          const hitP = best.group.position.clone(); hitP.y += 1.25;
+      }
+      try { a.ch.setAnimation('boxing', { force: true }); } catch (e) {}
+      a.actT = 0.55;
+      const facePos = targetsPlayer ? camera.position : victim?.group.position;
+      if (facePos) a._facePos = { x: facePos.x, z: facePos.z };
+      const dir = facePos
+        ? facePos.clone().sub(p).setY(0).normalize()
+        : new V3(Math.sin(a.group.rotation.y), 0, Math.cos(a.group.rotation.y));
+      a._punch = { t: 0, dur: 0.5, targetsPlayer, victim, dir, hitDone: false, prevLunge: 0 };
+    }
+    if (a._punch) {
+      const pu = a._punch;
+      pu.t += dt;
+      const u = clamp(pu.t / pu.dur, 0, 1);
+      const lunge = Math.sin(Math.PI * Math.min(1, u * 1.05)) * 0.22;
+      const dl = lunge - pu.prevLunge;
+      pu.prevLunge = lunge;
+      if (dl) { a.group.position.addScaledVector(pu.dir, dl); a.pos = a.group.position; }
+      if (!pu.hitDone && pu.t >= pu.dur * 0.4) {
+        pu.hitDone = true;
+        const p = a.group.position.clone();
+        if (pu.targetsPlayer) {
+          if (!G.dead && G.playing) {
+            const d = Math.hypot(camera.position.x - p.x, camera.position.z - p.z);
+            if (d < 2.1) { damagePlayer(Math.round(rand(7, 14))); fx.sfx.thwack(0.7); }
+          }
+        } else if (pu.victim && !pu.victim.gore?.dead && G.world.actors.includes(pu.victim)) {
+          const hitP = pu.victim.group.position.clone(); hitP.y += 1.25;
           const dir = hitP.clone().sub(p).setY(0.1).normalize();
-          damageNPC(best, rand(8, 14), hitP, dir, { force: 1.5, byPlayer: false });
+          damageNPC(pu.victim, rand(8, 14), hitP, dir, { force: 1.5, byPlayer: false });
           fx.sfx.thwack(0.6);
         }
       }
+      if (pu.t >= pu.dur) a._punch = null;
     }
     // keep aggressive minds thinking fast for responsive chase
     if ((mind?.type === 'aggressive' || mind?.angerT > 0) && !gore.grabbed) a.thinkT = Math.min(a.thinkT, 0.05);
@@ -1341,6 +1512,7 @@ function tickNPCs(dt) {
 
 // ---------------- main loop ----------------
 function renderOnce() {
+  updateFpClip();
   try { renderer.render(scene, camera); } catch (e) {
     if (!G._renderWarned) { G._renderWarned = true; console.warn('[goresim] render error', e); }
   }
@@ -1358,6 +1530,7 @@ function loop() {
   }
   const wdt = dt * mod('timeScale');
   G.time += dt;
+  updateFpClip();
   // serums tick
   let changed = false;
   for (const [id, ends] of [...G.serums]) if (ends <= G.time) { G.serums.delete(id); changed = true; }
@@ -1420,6 +1593,7 @@ function loop() {
   }
   // particles mostly real-time; slow-mo drags them a little for feel
   fx.particles.update(dt * (0.45 + 0.55 * mod('timeScale')));
+  fx.gibs.update(dt * (0.45 + 0.55 * mod('timeScale')));
   // chained barrel explosions
   for (let i = G.exploding.length - 1; i >= 0; i--) {
     const ex = G.exploding[i];
@@ -1544,38 +1718,49 @@ function bindInput() {
     if (k === ' ') G.keys.jump = false;
     if (k === 'shift') G.keys.shift = false;
   });
-  // touch: look-drag on canvas (right part), buttons handled separately
-  let lookId = null, lx = 0, ly = 0;
+  // touch: floating joystick anywhere on the left part of the screen (the
+  // base appears under the thumb), look-drag on the right part
+  let lookId = null, lx = 0, ly = 0, joyId = null, joyCx = 0, joyCy = 0;
+  const joyBase = $('#joyBase'), joyKnob = $('#joyKnob');
+  const joySet = e => {
+    let dx = (e.clientX - joyCx) / 52, dy = (e.clientY - joyCy) / 52;
+    const l = Math.hypot(dx, dy);
+    if (l > 1) { dx /= l; dy /= l; }
+    if (l < 0.14) { joyVec.x = 0; joyVec.y = 0; } else { joyVec.x = dx; joyVec.y = -dy; }
+    joyKnob.style.transform = `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
+  };
+  const joyEnd = e => {
+    if (e.pointerId === joyId) {
+      joyId = null; joyVec.x = joyVec.y = 0;
+      joyKnob.style.transform = 'translate(-50%,-50%)';
+      joyBase.classList.remove('on');
+    }
+  };
   canvas.addEventListener('pointerdown', e => {
     if (!G.playing || e.pointerType !== 'touch') return;
-    if (e.clientX > innerWidth * 0.35 && lookId === null) { lookId = e.pointerId; lx = e.clientX; ly = e.clientY; }
+    if (e.clientX <= innerWidth * 0.45 && joyId === null) {
+      joyId = e.pointerId;
+      joyCx = clamp(e.clientX, 60, Math.max(60, innerWidth * 0.45));
+      joyCy = clamp(e.clientY, 60, Math.max(60, innerHeight - 60));
+      joyBase.style.left = joyCx + 'px';
+      joyBase.style.top = joyCy + 'px';
+      joyBase.classList.add('on');
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+      joySet(e);
+    } else if (e.clientX > innerWidth * 0.45 && lookId === null) {
+      lookId = e.pointerId; lx = e.clientX; ly = e.clientY;
+    }
   });
   canvas.addEventListener('pointermove', e => {
+    if (e.pointerId === joyId && G.playing && !G.dead) { joySet(e); return; }
     if (e.pointerId !== lookId || !G.playing || G.dead) return;
     G.yaw -= (e.clientX - lx) * 0.0048;
     G.pitch = clamp(G.pitch - (e.clientY - ly) * 0.0048, -1.45, 1.45);
     lx = e.clientX; ly = e.clientY;
   });
   const endLook = e => { if (e.pointerId === lookId) lookId = null; };
-  canvas.addEventListener('pointerup', endLook);
-  canvas.addEventListener('pointercancel', endLook);
-  // joystick
-  const joyBase = $('#joyBase'), joyKnob = $('#joyKnob');
-  let joyId = null;
-  const joySet = e => {
-    const r = joyBase.getBoundingClientRect();
-    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
-    const l = Math.hypot(dx, dy);
-    if (l > 1) { dx /= l; dy /= l; }
-    joyVec.x = dx; joyVec.y = -dy;
-    joyKnob.style.transform = `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
-  };
-  joyBase.addEventListener('pointerdown', e => { joyId = e.pointerId; joyBase.setPointerCapture(joyId); joySet(e); });
-  joyBase.addEventListener('pointermove', e => { if (e.pointerId === joyId) joySet(e); });
-  const joyEnd = e => { if (e.pointerId === joyId) { joyId = null; joyVec.x = joyVec.y = 0; joyKnob.style.transform = 'translate(-50%,-50%)'; } };
-  joyBase.addEventListener('pointerup', joyEnd);
-  joyBase.addEventListener('pointercancel', joyEnd);
+  canvas.addEventListener('pointerup', e => { endLook(e); joyEnd(e); });
+  canvas.addEventListener('pointercancel', e => { endLook(e); joyEnd(e); });
   // touch buttons
   const holdBtn = (id, down, up) => {
     const el = $(id);
@@ -1778,7 +1963,7 @@ function startGame(mapId) {
   openOverlay(null);
   switchWeapon(G.weaponIdx, true);
   if (fresh || G.firstRun) { spawnStarterNPCs(); G.firstRun = false; }
-  showHint(coarse ? 'Стик — движение, свайп — обзор. Портал-пушка уже в руках: тапай ОГОНЬ по полу для спавна.' : 'ЛКМ портал-пушки по полу — спавн · держи на NPC — захват · Tab — меню', 5);
+  showHint(coarse ? 'Плавающий стик слева — движение, свайп справа — обзор. Портал-пушка уже в руках: тапай ОГОНЬ по полу для спавна.' : 'ЛКМ портал-пушки по полу — спавн · держи на NPC — захват · Tab — меню', 5);
   if (!coarse) canvas.requestPointerLock?.();
   else { $('#portalBtns').classList.toggle('on', curDef().id === 'portal'); }
   toastEl('GORESIM', '#ff5a48');

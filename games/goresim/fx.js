@@ -305,6 +305,127 @@ export class Tracers {
   }
 }
 
+// ---------- flying flesh chunks & innards (gibs) ----------
+// Pooled irregular meshes with gravity, floor bounce and spin. Chunk kinds:
+// flesh / meat / bone / fat; organ kinds: heart, intestines, liver/lung.
+// They settle on the floor for several seconds, then shrink away.
+export class Gibs {
+  constructor(scene, cap = 120) {
+    this.items = []; this.head = 0;
+    this.geo = {
+      chunk: new THREE.DodecahedronGeometry(1, 0),
+      shard: new THREE.TetrahedronGeometry(1, 0),
+      ball: new THREE.SphereGeometry(1, 9, 7),
+      gut: new THREE.TorusGeometry(0.85, 0.3, 6, 12, 4.4),
+      limb: new THREE.CapsuleGeometry(0.42, 1.4, 3, 8),
+    };
+    this.mat = {
+      flesh: new THREE.MeshStandardMaterial({ color: 0xb38568, roughness: 0.55, flatShading: true }),
+      meat: new THREE.MeshStandardMaterial({ color: 0x8f1f24, roughness: 0.32, flatShading: true }),
+      bone: new THREE.MeshStandardMaterial({ color: 0xe6ddc8, roughness: 0.7, flatShading: true }),
+      fat: new THREE.MeshStandardMaterial({ color: 0xe8d9c8, roughness: 0.5 }),
+      heart: new THREE.MeshStandardMaterial({ color: 0xa01822, roughness: 0.22 }),
+      gut: new THREE.MeshStandardMaterial({ color: 0xc86a72, roughness: 0.28 }),
+      organ: new THREE.MeshStandardMaterial({ color: 0x6d1420, roughness: 0.25 }),
+      brain: new THREE.MeshStandardMaterial({ color: 0xd9a0a8, roughness: 0.35 }),
+    };
+    for (let i = 0; i < cap; i++) {
+      const m = new THREE.Mesh(this.geo.chunk, this.mat.flesh);
+      m.castShadow = true; m.receiveShadow = true; m.visible = false;
+      m.frustumCulled = false;
+      scene.add(m);
+      this.items.push({
+        mesh: m, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(),
+        life: 0, size: 0.05, base: new THREE.Vector3(1, 1, 1), settled: false,
+      });
+    }
+  }
+  _kind() {
+    const r = Math.random();
+    if (r < 0.5) return ['chunk', 'flesh', [1, rand(0.6, 0.95), rand(0.7, 1.1)]];
+    if (r < 0.72) return ['shard', 'meat', [1, rand(0.5, 0.8), rand(0.8, 1.3)]];
+    if (r < 0.84) return ['shard', 'bone', [0.55, 0.55, rand(1.4, 2.1)]];
+    if (r < 0.94) return ['ball', 'fat', [1, rand(0.7, 1), 1]];
+    return ['chunk', 'meat', [rand(0.7, 1.2), rand(0.7, 1.1), rand(0.7, 1.2)]];
+  }
+  _spawnOne(p, dir, power, kind, big = false) {
+    const it = this.items[this.head]; this.head = (this.head + 1) % this.items.length;
+    const m = it.mesh;
+    let geo, mat, bs;
+    if (kind === 'heart') { geo = this.geo.ball; mat = this.mat.heart; bs = [0.85, 1.15, 0.85]; }
+    else if (kind === 'gut') { geo = this.geo.gut; mat = this.mat.gut; bs = [1, 1, 1]; }
+    else if (kind === 'organ') { geo = this.geo.ball; mat = this.mat.organ; bs = [1.25, 0.7, 0.9]; }
+    else if (kind === 'brain') { geo = this.geo.ball; mat = this.mat.brain; bs = [1, 0.85, 1.1]; }
+    else if (kind === 'limb') { geo = this.geo.limb; mat = this.mat.flesh; bs = [1, 1, 1]; }
+    else { const k = this._kind(); geo = this.geo[k[0]]; mat = this.mat[k[1]]; bs = k[2]; }
+    m.geometry = geo; m.material = mat;
+    const size = kind === 'limb' ? rand(0.07, 0.1)
+      : (kind === 'heart' || kind === 'gut' || kind === 'organ' || kind === 'brain') ? rand(0.045, 0.075)
+      : big ? rand(0.04, 0.1) : rand(0.02, 0.065);
+    it.size = size;
+    it.base.set(bs[0], bs[1], bs[2]);
+    m.scale.set(size * bs[0], size * bs[1], size * bs[2]);
+    m.position.set(p.x + rand(-0.06, 0.06), p.y + rand(-0.06, 0.06), p.z + rand(-0.06, 0.06));
+    m.rotation.set(rand(0, 6.3), rand(0, 6.3), rand(0, 6.3));
+    const sp = power * rand(0.5, 1.35);
+    it.vel.set(
+      dir.x * sp + rand(-1, 1) * power * 0.85,
+      rand(0.8, 2.6) + Math.abs(dir.y) * sp * 0.5,
+      dir.z * sp + rand(-1, 1) * power * 0.85,
+    );
+    it.rotVel.set(rand(-11, 11), rand(-11, 11), rand(-11, 11));
+    it.life = it.settledLife = rand(7, 14);
+    it.settled = false;
+    m.visible = true;
+    return it;
+  }
+  burst(p, dir, power = 2.6, count = 8, big = false) {
+    for (let i = 0; i < count; i++) this._spawnOne(p, dir, power, null, big);
+  }
+  organs(p, dir, power = 3.2) {
+    this._spawnOne(p, dir, power, 'heart');
+    this._spawnOne(p, dir, power * 0.9, 'gut');
+    this._spawnOne(p, dir, power * 0.8, 'organ');
+    if (Math.random() < 0.5) this._spawnOne(p, dir, power * 0.85, 'gut');
+  }
+  brain(p, dir) {
+    this._spawnOne(p, dir, 2.4, 'brain');
+    this.burst(p, dir, 3.2, 7, true);
+  }
+  limb(p, dir) {
+    this._spawnOne(p, dir, 2.6, 'limb', true);
+    this.burst(p, dir, 2.4, 6, true);
+  }
+  update(dt) {
+    if (dt <= 0) return;
+    for (const it of this.items) {
+      if (it.life <= 0) continue;
+      it.life -= dt;
+      const m = it.mesh;
+      if (it.life <= 0) { m.visible = false; continue; }
+      if (!it.settled) {
+        it.vel.y -= 9.8 * dt;
+        m.position.addScaledVector(it.vel, dt);
+        m.rotation.x += it.rotVel.x * dt;
+        m.rotation.y += it.rotVel.y * dt;
+        m.rotation.z += it.rotVel.z * dt;
+        const floorY = Math.max(0.015, it.size * 0.65);
+        if (m.position.y < floorY) {
+          m.position.y = floorY;
+          it.vel.y = Math.abs(it.vel.y) > 0.7 ? -it.vel.y * 0.38 : 0;
+          it.vel.x *= 0.55; it.vel.z *= 0.55;
+          it.rotVel.multiplyScalar(0.45);
+          if (it.vel.length() < 0.4) it.settled = true;
+        }
+      }
+      if (it.life < 1.2) {
+        const s = Math.max(0.01, it.life / 1.2);
+        m.scale.set(it.size * it.base.x * s, it.size * it.base.y * s, it.size * it.base.z * s);
+      }
+    }
+  }
+}
+
 // ---------- screen blood overlay ----------
 export class ScreenBlood {
   constructor(canvas) {
